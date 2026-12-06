@@ -1,0 +1,103 @@
+{
+  "dataset": "NX-001 synthetic example",
+  "version": "1.0.0",
+  "source": "synthetic-demo",
+  "assay": "synthetic single-cell RNA-seq counts",
+  "species": "Homo sapiens (gene symbols only; synthetic counts)",
+  "cell_line": "MCF7 (labelled context; counts are synthetic)",
+  "license": "CC0-1.0 (generated, no patient or licensed data)",
+  "description": "Fully synthetic counts generated from a documented latent model. Used to exercise the NX-001 workflow end to end. Not biological evidence.",
+  "files": {
+    "expression": "datasets/examples/nx001_demo_expression.csv",
+    "metadata": "datasets/examples/nx001_demo_metadata.csv"
+  },
+  "checksums": {
+    "expression_sha256": "a6d7c45bf83c1a7ae525cf22180f6c113caeb5ef20c7a8ea4ea61a6ed5a1d369",
+    "metadata_sha256": "4f79c0f46ad8a6f23715b68ab205442cc4b39e15a69124432840d28910de5dac"
+  },
+  "generation": {
+    "script": "scripts/generate_example.py",
+    "seed": 20261206,
+    "cells": 630,
+    "genes": 700,
+    "cells_per_group": 90,
+    "groups": [
+      "parental / vehicle",
+      "resistant / vehicle",
+      "resistant / NX-1042",
+      "resistant / NX-2087",
+      "resistant / NX-3311",
+      "resistant / NX-4520",
+      "resistant / NX-5199"
+    ],
+    "latent_model": "counts ~ Poisson(base_mean * cell_size * exp(effect))",
+    "effect_scale": 0.7,
+    "disease_effect_hash": "08245459466f7f2f"
+  },
+  "populations": {
+    "parental": "control population",
+    "resistant": "disease-associated resistant state"
+  },
+  "perturbations": [
+    {
+      "name": "NX-1042",
+      "target": "HIF1A",
+      "dose": 1.0,
+      "dose_unit": "uM",
+      "timepoint_h": 24,
+      "population": "resistant",
+      "target_pathway": "Hypoxia",
+      "module_direction": -1.0,
+      "latent_alpha": 0.95
+    },
+    {
+      "name": "NX-2087",
+      "target": "AKT1",
+      "dose": 0.5,
+      "dose_unit": "uM",
+      "timepoint_h": 24,
+      "population": "resistant",
+      "target_pathway": "PI3K-AKT-mTOR",
+      "module_direction": -1.0,
+      "latent_alpha": 0.75
+    },
+    {
+      "name": "NX-3311",
+      "target": "CDK4",
+      "dose": 2.0,
+      "dose_unit": "uM",
+      "timepoint_h": 24,
+      "population": "resistant",
+      "target_pathway": "Cell cycle",
+      "module_direction": -1.0,
+      "latent_alpha": 0.35
+    },
+    {
+      "name": "NX-4520",
+      "target": "TNF",
+      "dose": 0.1,
+      "dose_unit": "uM",
+      "timepoint_h": 24,
+      "population": "resistant",
+      "target_pathway": "Inflammation / NF-kB",
+      "module_direction": 1.0,
+      "latent_alpha": -0.25
+    },
+    {
+      "name": "NX-5199",
+      "target": "KEAP1",
+      "dose": 1.0,
+      "dose_unit": "uM",
+      "timepoint_h": 24,
+      "population": "resistant",
+      "target_pathway": "Oxidative stress (NRF2)",
+      "module_direction": 1.0,
+      "latent_alpha": 0.55
+    }
+  ],
+  "validation_split": "All perturbations are held out from the disease signature, which is computed only from parental vs resistant vehicle cells.",
+  "warnings": [
+    "Synthetic data: no biological or clinical conclusions may be drawn.",
+    "Named compounds are fictional identifiers, not real drugs."
+  ]
+}

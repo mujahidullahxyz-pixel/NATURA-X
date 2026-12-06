@@ -1,0 +1,75 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  background: #070d12;
+  color: #dbe7ee;
+}
+
+body {
+  background-image:
+    radial-gradient(900px 500px at 85% -10%, rgba(34, 199, 138, 0.08), transparent 60%),
+    radial-gradient(700px 400px at 10% 0%, rgba(90, 169, 242, 0.06), transparent 55%);
+  background-attachment: fixed;
+}
+
+@layer components {
+  .panel {
+    @apply rounded-lg border border-ink-700/70 bg-ink-900/80 shadow-panel backdrop-blur;
+  }
+  .panel-header {
+    @apply flex flex-wrap items-center justify-between gap-3 border-b border-ink-700/60 px-4 py-3;
+  }
+  .label {
+    @apply text-[10px] font-medium uppercase tracking-[0.16em] text-slate-500;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply btn bg-accent-500 text-ink-950 hover:bg-accent-400;
+  }
+  .btn-ghost {
+    @apply btn border border-ink-700 bg-ink-850 text-slate-200 hover:border-slate-500;
+  }
+  .field {
+    @apply w-full rounded-md border border-ink-700 bg-ink-950/60 px-3 py-2 text-sm text-slate-100 outline-none focus:border-accent-500;
+  }
+  .th {
+    @apply px-3 py-2 text-left text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500;
+  }
+  .td {
+    @apply px-3 py-2 text-sm text-slate-300;
+  }
+}
+
+/* Grid items default to min-width:auto, so wide tables and pre blocks inside a
+   single-column responsive grid can force the whole page to overflow. */
+.grid > * {
+  min-width: 0;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff;
+    color: #0b141b;
+  }
+  .panel {
+    border-color: #d5dee4;
+    background: #ffffff;
+    box-shadow: none;
+  }
+  .td,
+  .th {
+    color: #0b141b;
+  }
+}

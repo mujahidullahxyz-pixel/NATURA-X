@@ -1,0 +1,29 @@
+# Local container stack. Verified only by inspection in this environment:
+# the development preview runs the API and web server directly.
+services:
+  api:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.api
+    environment:
+      NATURAX_DATABASE_URL: sqlite:////data/naturax.db
+      NATURAX_STORAGE_DIR: /data/storage
+      NATURAX_DEMO_PASSWORD: ${NATURAX_DEMO_PASSWORD:-naturax-demo}
+    volumes:
+      - naturax-data:/data
+    ports:
+      - "8000:8000"
+
+  web:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.web
+    environment:
+      NATURAX_API_URL: http://api:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+
+volumes:
+  naturax-data:

@@ -1,0 +1,224 @@
+# NATURA-X — NX-001 Research Studio
+
+Biological intelligence for a healthier world. NATURA-X is **research infrastructure**, not a
+diagnostic product and not an automated cure-finding machine.
+
+This repository implements the complete NX-001 workflow from the implementation blueprint:
+
+> Can perturbation-aware AI, combined with multi-omics and experimental evidence, identify
+> interventions whose predicted cellular response consistently opposes a disease-associated
+> molecular signature across independent biological contexts?
+
+The first release answers a narrower, testable version: **one dataset, one cell context, one
+perturbation, one prediction, one reproducible report** — with every stage separated and labelled.
+
+---
+
+## What is implemented
+
+| Layer | Implementation |
+| --- | --- |
+| Web app | Next.js 15 + TypeScript + Tailwind: Overview, Data Explorer, Cell Analyzer, Perturbation Lab, Results, print-ready report |
+| API | FastAPI + Pydantic + SQLAlchemy, token sessions, per-user isolation |
+| Metadata | SQLite locally, PostgreSQL-ready (SQLAlchemy URL), immutable provenance records |
+| Jobs | Background worker with status, stage, progress, retry-safe failure recording |
+| Inference | `SimulatedCellGemma` (clearly labelled) + guarded `google/cellgemma-e4b` adapter |
+| Science | QC, gene harmonization, log1p(CPM), Welch DE + BH FDR, signed signature D, reversal scoring with bootstrap CI, pathway enrichment, evaluation with baselines |
+| Reports | CSV, JSON and Markdown exports plus a printable result page; provenance hash in every report |
+| Tests | 18 unit + integration tests covering science, auth, jobs, reproducibility and tenant isolation |
+
+### Scientific pipeline
+
+1. **Import** expression data (CSV/TSV cells × genes, or H5AD with dense/CSR `X`) with optional
+   cell metadata; validate schema, harmonize gene symbols, compute QC, store checksum.
+2. **Signature** — differential expression between a case and control population using
+   **vehicle/control cells only**; BH FDR; signed log2FC vector `D`.
+3. **Predict** — run the inference backend to obtain a response vector `P` (ranked residual genes
+   and reconstructed log fold changes), with seed, checkpoint and preprocessing recorded.
+4. **Reversal** — `R = −cos(D, P)`, weighted score, bootstrap interval over signature genes.
+5. **Interpret** — hypergeometric pathway enrichment, stress/toxicity heuristic, OOD flags.
+6. **Evaluate** — Pearson/Spearman against the observed held-out response, DEG precision/recall,
+   replicate agreement, mean-shift and random baselines.
+7. **Report** — ranked genes, pathways, metrics, warnings, provenance hash, limitations.
+
+A positive reversal score is a **hypothesis-generating signal**. It does not demonstrate restored
+cell function, efficacy, safety or clinical benefit.
+
+---
+
+## Quick start
+
+Requires Python 3.11+ and Node 20+.
+
+```bash
+# 1. Python environment
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+
+# 2. Generate the synthetic NX-001 example (700 genes × 630 cells)
+.venv/bin/python scripts/generate_example.py
+
+# 3. Run the API (seeds the demo workspace on first start)
+PYTHONPATH=services/api:. .venv/bin/uvicorn naturax_api.main:app --port 8000
+
+# 4. Run the web app (proxies /api to the API)
+cd apps/web
+npm install
+npm run dev
+```
+
+Open http://localhost:3000 and sign in with the seeded demo account:
+
+```
+demo@natura-x.org / naturax-demo
+```
+
+The demo workspace contains one synthetic dataset, one completed prediction (NX-1042) and all five
+perturbations, so every screen has content immediately.
+
+### Tests
+
+```bash
+.venv/bin/python -m pytest
+```
+
+The suite runs against an isolated temporary SQLite database; it never touches `var/naturax.db`.
+
+---
+
+## Real vs simulated inference — read this first
+
+`SimulatedCellGemma` is a **documented latent-effect simulation**, not a trained model and not
+CellGemma. It exists so the workflow, UI, evaluation and reporting can be built and tested without
+a GPU. Every prediction produced by it carries `backend="simulated"` in the database, API response,
+UI badge and report, plus explicit warnings.
+
+`OfficialCellGemmaAdapter` is the real integration point for
+[`google/cellgemma-e4b`](https://huggingface.co/google/cellgemma-e4b). It refuses to run unless:
+
+- a CUDA GPU is present (`pip install -e ".[gpu]"`),
+- the official checkpoint is available,
+- a **dataset-specific `ExpressionDecoder`** is supplied (`NATURAX_DECODER_PATH`),
+- prompt construction and decoding are wired from the
+  [official inference notebook](https://colab.research.google.com/github/google-gemma/docs/blob/main/docs/notebooks/cellgemma-inference.ipynb).
+
+It deliberately does **not** invent a prompt format or decoder mapping. If those pieces are absent,
+API submissions using `backend="cellgemma"` return `409` explaining what is missing — the system
+never silently substitutes simulated output.
+
+The simulated adapter's generative model is:
+
+```
+P_j = -alpha_j * D_scaled + module_j + N(0, 0.20)
+```
+
+where `alpha_j` is a latent reversal coefficient in perturbation metadata and `module_j` is an effect
+concentrated in the perturbation's annotated pathway. Replicate predictions use independent noise
+seeds. Metrics from simulated runs illustrate the workflow only.
+
+---
+
+## Demo dataset (synthetic)
+
+`scripts/generate_example.py` writes `datasets/examples/nx001_demo_expression.csv` (630 cells × 700
+genes of raw counts) and `nx001_demo_metadata.csv`, plus the manifest
+`datasets/manifests/nx001-demo.json`.
+
+- 7 groups × 90 cells: parental/vehicle, resistant/vehicle, and resistant treated with each of five
+  **fictional** compounds (NX-1042, NX-2087, NX-3311, NX-4520, NX-5199).
+- Counts are drawn from `Poisson(base_mean × cell_size × exp(effect))` with a documented seed.
+- License: CC0-1.0. It is generated data: **no patient, licensed or Tahoe/LINCS data is included**,
+  and no biological conclusion may be drawn from it.
+
+Uploading real data: check the licence and access terms first, keep restricted data out of Git, and
+record the dataset revision. Importing Tahoe-100M or LINCS requires their assay-specific decoders;
+a generic CSV must not be treated as decoder-compatible.
+
+---
+
+## Repository layout
+
+```
+apps/web/                 Next.js research studio
+services/api/             FastAPI application
+  naturax_api/            routes, models, ingest, jobs, reporting
+science/                  preprocessing, signatures, inference, reversal, pathways, evaluation
+datasets/examples/        synthetic demo data (small)
+datasets/manifests/       dataset manifest with checksum and provenance
+scripts/                  example generation and utilities
+tests/unit/               scientific methods
+tests/integration/        API, auth, jobs, reports
+docs/architecture/        technical decisions
+docs/scientific-protocols/ pre-specified analysis plan
+infrastructure/docker/    container definitions
+```
+
+## API summary
+
+All endpoints except `/api/health`, `/api/meta`, `/api/auth/*` require
+`Authorization: Bearer <token>`.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/api/auth/register` · `/api/auth/login` | Create account / obtain token |
+| GET | `/api/auth/me` | Current user |
+| GET/POST | `/api/projects` | Research projects |
+| GET | `/api/datasets` · `/api/datasets/{id}` | List / inspect datasets |
+| POST | `/api/datasets/upload` | Multipart import + validation + QC |
+| GET | `/api/datasets/{id}/profiles` | Top-variable gene means per population |
+| GET/POST | `/api/signatures` | List / compute signed disease signatures |
+| GET | `/api/signatures/{id}` | Signature with DE genes |
+| POST | `/api/jobs` | Submit a prediction job (`run_inline=true` for tests) |
+| GET | `/api/jobs` · `/api/jobs/{id}` | Queue and status |
+| GET | `/api/predictions` · `/{id}` | Results with genes, pathways, metrics |
+| GET | `/{id}/report.csv` `.json` `.md` | Reproducible exports |
+| GET | `/api/system/status` | Inference availability, hardware, counts |
+
+Interactive docs are served at `/docs` when the API is running.
+
+## Provenance
+
+Every prediction stores: dataset id, version, checksum and licence; cell line, population, control
+definition; perturbation, target, dose, timepoint; preprocessing steps and parameters; model name,
+backend, checkpoint, decoder and revision; inference seed and replicate count; software versions;
+pathway-set version; warnings; and a SHA-256 `provenance_hash` over the record. Re-running the same
+job with the same seed and dataset checksum reproduces the output exactly for the simulated backend.
+
+## Deployment notes
+
+- Frontend: any Node host (Vercel-compatible); it proxies `/api` to the API origin.
+- API: container from `infrastructure/docker/Dockerfile.api`; use PostgreSQL for multi-user
+  deployments (`NATURAX_DATABASE_URL`).
+- Inference: a separate GPU worker. Do not run multi-billion-parameter inference in ordinary
+  serverless request handlers. Large files belong in object storage, metadata in PostgreSQL.
+- Set `NATURAX_DEMO_PASSWORD` (and preferably disable demo seeding) before exposing an instance.
+- `docker-compose.yml` and both Dockerfiles are provided; they were **not executed** in this
+  environment (the preview runs the API and web server directly).
+
+## Validation, security and the alpha milestone
+
+`nx-001-alpha` is a frozen snapshot of the working workflow. The milestone documents live in:
+
+- `docs/validation/nx-001-validation-report.md` — baselines, leakage audit and measured signature
+  stability, with the reproducibility harness in `scripts/validation_harness.py`.
+- `docs/security/nx-001-security-report.md` — 20 executed security tests and the open findings.
+- `docs/validation/nx-001-cellgemma-integration-plan.md` — the verified plan for real CellGemma
+  inference (checkpoint/decoder revisions, prompt and SMILES requirements, GPU budget).
+
+Development continues on the `nx-001-validation` branch; the tag is the resting point.
+
+## Known limitations
+
+- The GPU path for CellGemma is scaffolded and guarded, but has not been validated on a GPU here:
+  no checkpoint, decoder or CUDA device was available.
+- No independent external cohort validation; the demo uses a single synthetic dataset.
+- H5AD support covers dense and CSR/CSC `X` with standard `obs`/`var` indexes; other AnnData
+  layouts are rejected explicitly.
+- Pathway enrichment uses a bundled curated subset (`naturax-curated-v1`), not full Reactome/GSEA.
+- PDF export is via browser print; only CSV/JSON/Markdown are generated server-side.
+- The reversal score is directional only; it is not a mechanism, dose-response, or safety model.
+
+## Licence
+
+Code: MIT. Demo data: CC0-1.0. Third-party datasets and model weights keep their own licences and
+access terms.

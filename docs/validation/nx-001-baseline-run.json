@@ -1,0 +1,314 @@
+{
+  "generated_at": "2026-12-06T13:49:44+00:00",
+  "dataset": {
+    "name": "NX-001 synthetic example",
+    "source": "synthetic-demo",
+    "license": "CC0-1.0 (generated, no patient or licensed data)",
+    "checksums": {
+      "expression_sha256": "a6d7c45bf83c1a7ae525cf22180f6c113caeb5ef20c7a8ea4ea61a6ed5a1d369",
+      "metadata_sha256": "4f79c0f46ad8a6f23715b68ab205442cc4b39e15a69124432840d28910de5dac"
+    },
+    "checksum_matches_manifest": true,
+    "n_cells": 630,
+    "n_genes": 700,
+    "seed": 20261206,
+    "preprocessing": {
+      "gene_harmonization": {
+        "duplicates_collapsed": 0,
+        "empty_symbols": 0,
+        "original_gene_count": 700,
+        "gene_count": 700
+      },
+      "filtering": {
+        "min_cells": 3,
+        "dropped_genes": [],
+        "n_dropped": 0
+      },
+      "normalization": {
+        "method": "log1p(CPM)",
+        "target_sum": 1000000,
+        "pseudocount": 1.0
+      },
+      "output_genes": 700,
+      "output_cells": 630
+    }
+  },
+  "signature": {
+    "vector_hash": "c275fd6097cd020ed6f728cf1cd3a839cb320337264b98d38e2ec914f643d74c",
+    "n_genes": 69,
+    "n_up": 42,
+    "n_down": 27,
+    "summary": {
+      "n_tested": 700,
+      "n_deg": 69,
+      "n_up": 42,
+      "n_down": 27,
+      "strongest": [
+        {
+          "gene": "SOD1",
+          "log2fc": -3.2870990580628896,
+          "padj": 1.034721200487777e-05
+        },
+        {
+          "gene": "RRM2B",
+          "log2fc": -2.8057909348497994,
+          "padj": 3.985055125192302e-05
+        },
+        {
+          "gene": "TIGAR",
+          "log2fc": -2.782441710671306,
+          "padj": 0.0006531345537285254
+        },
+        {
+          "gene": "ZMAT3",
+          "log2fc": -2.577972445692465,
+          "padj": 0.001402254850852254
+        },
+        {
+          "gene": "TAP2",
+          "log2fc": 2.3335826583793438,
+          "padj": 0.018219846824955054
+        },
+        {
+          "gene": "ANGPTL4",
+          "log2fc": 2.3288140325676197,
+          "padj": 0.0025492881870500337
+        },
+        {
+          "gene": "NXG0132",
+          "log2fc": 2.2935980635980924,
+          "padj": 0.054345742408554325
+        },
+        {
+          "gene": "PMAIP1",
+          "log2fc": -2.2918566193607806,
+          "padj": 0.004282934444870937
+        },
+        {
+          "gene": "FASN",
+          "log2fc": 2.2812069670912747,
+          "padj": 0.017746692266949863
+        },
+        {
+          "gene": "B2M",
+          "log2fc": 2.2307864307055816,
+          "padj": 0.018803898004904153
+        }
+      ]
+    }
+  },
+  "leakage_probes": {
+    "signature_cells_total": 180,
+    "signature_cells_that_are_treated": 0,
+    "signature_and_evaluation_cells_disjoint": true,
+    "signature_case_population": "resistant (vehicle only)",
+    "signature_control_population": "parental (vehicle only)",
+    "evaluation_split": "held-out treated cells vs population-matched vehicle cells",
+    "cell_level_random_split_used": false
+  },
+  "generator_coupling": {
+    "pearson_r_vs_latent_alpha": 0.9240016474062569,
+    "note": "The simulated model is generated from the same disease vector it is scored against (P = -alpha * D/|D| + module + noise), so R tracks the generative parameter almost exactly. This confirms the implementation is correct; it is not evidence of predictive skill."
+  },
+  "compounds": [
+    {
+      "compound": "NX-1042",
+      "latent_alpha": 0.95,
+      "alpha_estimate": 0.8339646410026463,
+      "reversal_score": 0.9812738919315555,
+      "reversal_ci": [
+        0.9745088164798259,
+        0.9874895511582809
+      ],
+      "weighted_score": 0.9873573997468634,
+      "model_pearson": 0.4299622049363885,
+      "model_spearman": 0.24958476591643186,
+      "mean_shift_pearson": 2.2145823334118244e-17,
+      "random_pearson": 0.042839363779324034,
+      "skill_vs_mean_shift": 0.4299622049363885,
+      "deg": {
+        "precision": 0.7682926829268293,
+        "recall": 0.2079207920792079,
+        "jaccard": 0.1956521739130435,
+        "n_predicted": 82,
+        "n_observed": 303,
+        "threshold": 0.5
+      },
+      "replicate_agreement": 0.7813194405224317
+    },
+    {
+      "compound": "NX-2087",
+      "latent_alpha": 0.75,
+      "alpha_estimate": 0.7360195696290566,
+      "reversal_score": 0.9757676719459609,
+      "reversal_ci": [
+        0.9652050753018906,
+        0.9850834881100409
+      ],
+      "weighted_score": 0.9837977311751797,
+      "model_pearson": 0.35904652332340153,
+      "model_spearman": 0.22862362692868468,
+      "mean_shift_pearson": 0.0,
+      "random_pearson": -0.007709992621857594,
+      "skill_vs_mean_shift": 0.35904652332340153,
+      "deg": {
+        "precision": 0.6708860759493671,
+        "recall": 0.18088737201365188,
+        "jaccard": 0.16614420062695925,
+        "n_predicted": 79,
+        "n_observed": 293,
+        "threshold": 0.5
+      },
+      "replicate_agreement": 0.7226393599435127
+    },
+    {
+      "compound": "NX-3311",
+      "latent_alpha": 0.35,
+      "alpha_estimate": 0.1763774108832366,
+      "reversal_score": 0.7768162087151265,
+      "reversal_ci": [
+        0.6973067225739114,
+        0.8459062240942609
+      ],
+      "weighted_score": 0.8486096123581166,
+      "model_pearson": 0.1964213160315838,
+      "model_spearman": 0.16320509108910716,
+      "mean_shift_pearson": -5.866960084252601e-17,
+      "random_pearson": 0.016086249003808756,
+      "skill_vs_mean_shift": 0.19642131603158386,
+      "deg": {
+        "precision": 0.5,
+        "recall": 0.04814814814814815,
+        "jaccard": 0.045936395759717315,
+        "n_predicted": 26,
+        "n_observed": 270,
+        "threshold": 0.5
+      },
+      "replicate_agreement": 0.26364791036678276
+    },
+    {
+      "compound": "NX-4520",
+      "latent_alpha": -0.25,
+      "alpha_estimate": -0.0685979199347852,
+      "reversal_score": -0.3805015804428217,
+      "reversal_ci": [
+        -0.5454768890775988,
+        -0.20094894329199373
+      ],
+      "weighted_score": -0.44105380964571295,
+      "model_pearson": 0.09438533289736337,
+      "model_spearman": 0.07271098220900159,
+      "mean_shift_pearson": 1.9431259179805568e-17,
+      "random_pearson": -0.006119950373897527,
+      "skill_vs_mean_shift": 0.09438533289736335,
+      "deg": {
+        "precision": 0.21739130434782608,
+        "recall": 0.01953125,
+        "jaccard": 0.01824817518248175,
+        "n_predicted": 23,
+        "n_observed": 256,
+        "threshold": 0.5
+      },
+      "replicate_agreement": 0.18604171620511437
+    },
+    {
+      "compound": "NX-5199",
+      "latent_alpha": 0.55,
+      "alpha_estimate": 0.5645803743292034,
+      "reversal_score": 0.9515972288632448,
+      "reversal_ci": [
+        0.9313744316114027,
+        0.9669045548069163
+      ],
+      "weighted_score": 0.9686624741746963,
+      "model_pearson": 0.3559642309053363,
+      "model_spearman": 0.1968299993615147,
+      "mean_shift_pearson": 1.6343801201381378e-17,
+      "random_pearson": -0.01792578148280348,
+      "skill_vs_mean_shift": 0.3559642309053363,
+      "deg": {
+        "precision": 0.7096774193548387,
+        "recall": 0.15770609318996415,
+        "jaccard": 0.14814814814814814,
+        "n_predicted": 62,
+        "n_observed": 279,
+        "threshold": 0.5
+      },
+      "replicate_agreement": 0.6429655753922264
+    }
+  ],
+  "half_split_stability": {
+    "NX-1042": {
+      "n_splits": 20,
+      "min": 0.7883115206268095,
+      "median": 0.8859132385673192,
+      "max": 0.9617092515809325,
+      "sd": 0.04737048446033903
+    },
+    "NX-2087": {
+      "n_splits": 20,
+      "min": 0.8123960948295647,
+      "median": 0.886769909976086,
+      "max": 0.975553340894649,
+      "sd": 0.04424302382669044
+    },
+    "NX-3311": {
+      "n_splits": 20,
+      "min": 0.5306694211542297,
+      "median": 0.7257079342482775,
+      "max": 0.8729682466435394,
+      "sd": 0.08576338976722282
+    },
+    "NX-4520": {
+      "n_splits": 20,
+      "min": -0.5924492023321644,
+      "median": -0.33373350415254033,
+      "max": -0.01102063307385674,
+      "sd": 0.15242447152720393
+    },
+    "NX-5199": {
+      "n_splits": 20,
+      "min": 0.7674603469743827,
+      "median": 0.8679091011376445,
+      "max": 0.9576912101660924,
+      "sd": 0.04392044981400738
+    }
+  },
+  "permuted_signature_null": {
+    "NX-1042": {
+      "null_mean": 0.01648792837574175,
+      "null_sd": 0.11610395081003268,
+      "null_p95": 0.20772567543026496,
+      "empirical_p_two_sided": 0.001996007984031936
+    },
+    "NX-2087": {
+      "null_mean": 0.020253518302164025,
+      "null_sd": 0.11758491319758838,
+      "null_p95": 0.2189469258237486,
+      "empirical_p_two_sided": 0.001996007984031936
+    },
+    "NX-3311": {
+      "null_mean": 0.02782781022788427,
+      "null_sd": 0.11792434391356334,
+      "null_p95": 0.22997663569592536,
+      "empirical_p_two_sided": 0.001996007984031936
+    },
+    "NX-4520": {
+      "null_mean": 0.00011046490397275032,
+      "null_sd": 0.12183102880810558,
+      "null_p95": 0.19454561764010583,
+      "empirical_p_two_sided": 0.001996007984031936
+    },
+    "NX-5199": {
+      "null_mean": 0.013209131830430454,
+      "null_sd": 0.12471339085103007,
+      "null_p95": 0.22170510733801058,
+      "empirical_p_two_sided": 0.001996007984031936
+    }
+  },
+  "limits": [
+    "All inputs and the predictive model are synthetic; no claim about biology.",
+    "The simulated backend reuses the disease vector, so R is not independent evidence.",
+    "Real-data validation requires the Tahoe-100M subset and the official CellGemma decoder."
+  ]
+}
