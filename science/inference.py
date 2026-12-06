@@ -1,26 +1,27 @@
 """CellGemma inference adapters.
 
-Two backends exist and are never conflated:
+Three backends exist and are never conflated:
 
-`SimulatedCellGemma`
+``SimulatedCellGemma``
     A deterministic, documented simulation of a perturbation-response model.
-    It exists so the full NX-001 workflow (signature -> prediction -> reversal ->
-    evaluation -> report) can be developed and tested without a GPU. Its outputs
-    are labelled ``backend="simulated"`` everywhere they appear, including the
-    report and the UI.
+    Every output is labelled ``backend="simulated"``.
 
-`OfficialCellGemmaAdapter`
-    The real integration point for ``google/cellgemma-e4b`` plus a dataset
-    specific ``ExpressionDecoder``. It requires an NVIDIA GPU, the official
-    checkpoint, matching decoder assets, and the prompt/decoder code taken from
-    the official inference notebook. It refuses to fabricate a prompt format:
-    if the official prompt builder and decoder are not wired, it raises an
-    explicit configuration error instead of producing plausible-looking output.
+``RemoteCellGemmaAdapter``
+    The real integration point: it calls the separate GPU inference service
+    (``services/inference``), which loads ``google/cellgemma-e4b`` and the
+    dataset-specific ``ExpressionDecoder``. It fails loudly with the service's
+    blockers; it never falls back to simulated output.
+
+``OfficialCellGemmaAdapter``
+    In-process guard retained for deployments that embed the model. It refuses
+    to run unless prompt builder, generator and decoder are supplied.
 """
 
 from __future__ import annotations
 
 import os
+import threading
+import time
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -60,6 +61,14 @@ class InferenceResult:
     @property
     def is_simulated(self) -> bool:
         return self.backend == "simulated"
+
+
+class CellGemmaNotConfigured(RuntimeError):
+    """Raised when official inference is requested without full configuration."""
+
+
+class CellGemmaServiceError(RuntimeError):
+    """Raised when the GPU inference service is unreachable or not ready."""
 
 
 def _unit(vector: np.ndarray) -> np.ndarray:
@@ -150,30 +159,184 @@ class SimulatedCellGemma:
         )
 
 
+class RemoteCellGemmaAdapter:
+    """Client for the separate GPU CellGemma inference service."""
+
+    backend = "cellgemma"
+    name = MODEL_ID
+
+    def __init__(
+        self,
+        base_url: str | None = None,
+        token: str | None = None,
+        decoder: str | None = None,
+        timeout: float | None = None,
+        transport=None,
+        n_replicates: int = 3,
+    ):
+        self.base_url = (
+            base_url
+            if base_url is not None
+            else os.environ.get("NATURAX_INFERENCE_SERVICE_URL", "")
+        ).rstrip("/")
+        self.token = (
+            token
+            if token is not None
+            else os.environ.get("NATURAX_INFERENCE_SERVICE_TOKEN", "")
+        )
+        self.decoder = decoder or os.environ.get("NATURAX_CELLGEMMA_DECODER", "tahoe")
+        self.timeout = timeout or float(
+            os.environ.get("NATURAX_INFERENCE_TIMEOUT_SECONDS", "600")
+        )
+        self.transport = transport
+        self.n_replicates = n_replicates
+
+    def configured(self) -> bool:
+        return bool(self.base_url and self.token)
+
+    @staticmethod
+    def gpu_available() -> bool:
+        try:
+            import torch
+        except Exception:  # pragma: no cover - optional dependency
+            return False
+        return bool(torch.cuda.is_available())
+
+    def _client(self):
+        import httpx
+
+        headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
+        return httpx.Client(
+            base_url=self.base_url,
+            headers=headers,
+            timeout=self.timeout,
+            transport=self.transport,
+        )
+
+    def health(self, timeout: float = 5.0) -> dict:
+        if not self.base_url:
+            return {"reachable": False, "ready": False, "error": "service URL not configured"}
+        import httpx
+
+        try:
+            with self._client() as client:
+                response = client.get("/health", timeout=timeout)
+            if response.status_code != 200:
+                return {
+                    "reachable": True,
+                    "ready": False,
+                    "http_status": response.status_code,
+                    "error": "service reported not ready",
+                    "blockers": (response.json() or {}).get("blockers", []),
+                }
+            return {"reachable": True, **response.json()}
+        except Exception as exc:  # noqa: BLE001 - status must never raise
+            return {
+                "reachable": False,
+                "ready": False,
+                "error": type(exc).__name__,
+                "blockers": ["GPU inference service is unreachable."],
+            }
+
+    def predict(
+        self,
+        genes: list[str],
+        disease_vector: dict[str, float],
+        perturbation: PerturbationSpec,
+        seed: int = 0,
+    ) -> InferenceResult:
+        if not self.configured():
+            raise CellGemmaNotConfigured(
+                "The CellGemma backend needs NATURAX_INFERENCE_SERVICE_URL and "
+                "NATURAX_INFERENCE_SERVICE_TOKEN. Use the simulated backend for UI work."
+            )
+        payload = {
+            "genes": list(genes),
+            "perturbation": {
+                "name": perturbation.name,
+                "target": perturbation.target,
+                "smiles": perturbation.metadata.get("smiles"),
+                "dose": perturbation.dose,
+                "dose_unit": perturbation.dose_unit,
+                "timepoint_h": perturbation.timepoint_h,
+                "cell_line": perturbation.cell_line,
+                "population": perturbation.population,
+            },
+            "decoder": self.decoder,
+            "seed": int(seed),
+            "n_replicates": self.n_replicates,
+        }
+        import httpx
+
+        try:
+            with self._client() as client:
+                response = client.post("/v1/predict", json=payload)
+        except httpx.HTTPError as exc:
+            raise CellGemmaServiceError(
+                f"GPU inference service request failed: {type(exc).__name__}"
+            ) from exc
+        if response.status_code != 200:
+            detail = "GPU inference service refused the request."
+            try:
+                body = response.json()
+                detail = body.get("detail") or body.get("blockers") or detail
+                if isinstance(detail, list):
+                    detail = "; ".join(str(item) for item in detail)
+            except Exception:  # noqa: BLE001
+                pass
+            raise CellGemmaServiceError(f"{detail} (HTTP {response.status_code})")
+
+        data = response.json()
+        predicted = {str(g): float(v) for g, v in (data.get("predicted_lfc") or {}).items()}
+        if len(predicted) < 1:
+            raise CellGemmaServiceError("Inference service returned an empty LFC vector.")
+        minimum_overlap = int(os.environ.get("NATURAX_CELLGEMMA_MIN_GENE_OVERLAP", "50"))
+        if len(predicted) < minimum_overlap:
+            raise CellGemmaServiceError(
+                f"Only {len(predicted)} predicted genes overlap the requested universe "
+                f"(minimum {minimum_overlap}). Check the decoder/gene vocabulary."
+            )
+
+        ranked = sorted(predicted.items(), key=lambda kv: abs(kv[1]), reverse=True)
+        return InferenceResult(
+            backend=self.backend,
+            model=(data.get("model") or {}).get("name", MODEL_ID),
+            predicted_lfc=predicted,
+            baseline_lfc={},
+            replicate_lfc=[
+                {str(g): float(v) for g, v in rep.items()}
+                for rep in (data.get("replicates") or [])
+            ],
+            ranked_genes=[
+                {"gene": gene, "rank": i + 1, "predicted_lfc": value}
+                for i, (gene, value) in enumerate(ranked[:200])
+            ],
+            diagnostics={
+                "service": "cellgemma-inference",
+                "provenance": data.get("provenance", {}),
+                "gene_overlap": data.get("gene_overlap", {}),
+                "note": "Real checkpoint inference on the GPU service; predictions are not experimental data.",
+            },
+        )
+
+
 class OfficialCellGemmaAdapter:
-    """Real CellGemma integration point, guarded against silent fallback.
+    """In-process guard for embedding the real model in this API.
 
-    Usage requires:
-      * an NVIDIA GPU with a supported PyTorch/CUDA build,
-      * ``pip install -e ".[gpu]"``,
-      * the official checkpoint and the dataset-specific ExpressionDecoder,
-      * prompt construction and decoding copied from the official inference
-        notebook (not re-invented here).
-
-    ``prompt_builder(batch) -> str`` and ``decoder(tokens, batch) -> np.ndarray``
-    must be supplied by the operator from the official notebook. Until then
-    ``predict`` raises ``CellGemmaNotConfigured``.
+    Kept deliberately inert: the supported deployment runs the model in
+    ``services/inference`` instead. If an operator embeds it, they must supply
+    the official prompt builder, generator and decoder; nothing is invented.
     """
 
     backend = "cellgemma"
     name = MODEL_ID
 
-    def __init__(self, decoder_path: str | None = None, prompt_builder=None, decoder=None):
+    def __init__(self, decoder_path: str | None = None, prompt_builder=None, decoder=None,
+                 generator=None):
         self.decoder_path = decoder_path or os.environ.get("NATURAX_DECODER_PATH")
         self.prompt_builder = prompt_builder
         self.decoder = decoder
-        self.tokenizer = None
-        self.model = None
+        self.generator = generator
 
     @staticmethod
     def gpu_available() -> bool:
@@ -186,49 +349,65 @@ class OfficialCellGemmaAdapter:
         return bool(torch.cuda.is_available())
 
     def configured(self) -> bool:
-        return bool(self.prompt_builder and self.decoder and self.decoder_path)
-
-    def load(self, checkpoint: str = MODEL_ID):
-        import torch
-        from transformers import AutoModelForCausalLM, AutoTokenizer
-
-        if not torch.cuda.is_available():
-            raise RuntimeError(
-                "Official CellGemma inference requires a CUDA GPU. "
-                "Use a remote GPU worker, or the simulated backend for UI development."
-            )
-        if not self.configured():
-            raise CellGemmaNotConfigured(
-                "Official CellGemma needs an ExpressionDecoder path plus prompt/decoder "
-                f"code from the official notebook ({OFFICIAL_NOTEBOOK})."
-            )
-        self.tokenizer = AutoTokenizer.from_pretrained(checkpoint)
-        self.model = AutoModelForCausalLM.from_pretrained(
-            checkpoint, device_map="auto", torch_dtype=torch.bfloat16
-        ).eval()
-        return self
+        return bool(self.prompt_builder and self.decoder and self.generator and self.decoder_path)
 
     def predict(self, genes, disease_vector, perturbation, seed=0) -> InferenceResult:
         if not self.configured():
             raise CellGemmaNotConfigured(
-                "Official CellGemma adapter is not configured. Provide the official "
-                "prompt builder, decoder and decoder assets; NATURA-X will not invent "
-                "a prompt format or decoder mapping."
+                "In-process CellGemma is not configured. Deploy services/inference and set "
+                "NATURAX_INFERENCE_SERVICE_URL, or supply prompt builder, generator and decoder."
             )
         raise CellGemmaNotConfigured(
-            "Official inference path is scaffolded but not wired in this environment. "
-            "Run the official Colab notebook first, record checkpoint/decoder revisions, "
-            "then implement prompt_builder/decoder in services/inference."
+            "In-process inference path is not implemented; use services/inference."
         )
 
 
-class CellGemmaNotConfigured(RuntimeError):
-    """Raised when official inference is requested without full configuration."""
+_status_lock = threading.Lock()
+_status_cache: dict = {"at": 0.0, "value": None}
+
+
+def cellgemma_service_status(force: bool = False, ttl: float = 10.0) -> dict:
+    """Cached health of the GPU inference service, safe to call from requests."""
+    service_url = os.environ.get("NATURAX_INFERENCE_SERVICE_URL", "").strip().rstrip("/")
+    now = time.monotonic()
+    with _status_lock:
+        cached = _status_cache["value"]
+        if not force and cached is not None and now - _status_cache["at"] < ttl:
+            return cached
+    if not service_url:
+        value = {
+            "configured": False,
+            "reachable": False,
+            "ready": False,
+            "service_url": None,
+            "blockers": [
+                "NATURAX_INFERENCE_SERVICE_URL is not set; no GPU inference service is wired.",
+                "The official checkpoint and decoder are not deployed in this environment.",
+            ],
+        }
+    else:
+        value = RemoteCellGemmaAdapter().health()
+        value["configured"] = bool(
+            service_url and os.environ.get("NATURAX_INFERENCE_SERVICE_TOKEN")
+        )
+        value["service_url"] = service_url
+    with _status_lock:
+        _status_cache["value"] = value
+        _status_cache["at"] = now
+    return value
+
+
+def reset_status_cache() -> None:
+    with _status_lock:
+        _status_cache["value"] = None
+        _status_cache["at"] = 0.0
 
 
 def get_adapter(backend: str = "simulated", **kwargs):
     if backend == "simulated":
         return SimulatedCellGemma(**kwargs)
     if backend == "cellgemma":
+        if os.environ.get("NATURAX_INFERENCE_SERVICE_URL"):
+            return RemoteCellGemmaAdapter(**kwargs)
         return OfficialCellGemmaAdapter(**kwargs)
     raise ValueError(f"Unknown inference backend: {backend}")

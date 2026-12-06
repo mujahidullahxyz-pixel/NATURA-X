@@ -29,15 +29,17 @@ from .models import (
     Validation,
 )
 from .ingest import CONTROL_ALIASES, POPULATION_COLUMNS, PERTURBATION_COLUMNS, _find_column
+from .storage import get_storage
 
 logger = logging.getLogger("naturax.jobs")
 
 
 def read_version(db: DbSession, version: DatasetVersion) -> preprocessing.ExpressionDataset:
-    expression = preprocessing.load_dataset(version.file_path)
+    storage = get_storage()
+    expression = preprocessing.load_dataset(str(storage.fetch(version.file_path)))
     metadata_path = (version.provenance or {}).get("metadata_path")
     if metadata_path:
-        expression = preprocessing.attach_metadata(expression, pd.read_csv(metadata_path))
+        expression = preprocessing.attach_metadata(expression, pd.read_csv(storage.fetch(metadata_path)))
     return expression
 
 
@@ -203,6 +205,17 @@ def _warnings_for(
                 ),
             }
         )
+    if backend == "cellgemma":
+        items.append(
+            {
+                "code": "model_prediction",
+                "severity": "info",
+                "message": (
+                    "Produced by the real CellGemma checkpoint and decoder on the GPU "
+                    "service. This is a model prediction, not an experimental measurement."
+                ),
+            }
+        )
     if source == "synthetic-demo":
         items.append(
             {
@@ -253,17 +266,26 @@ def _warnings_for(
     return items
 
 
-def get_model_version(db: DbSession, backend: str) -> ModelVersion:
+def get_model_version(
+    db: DbSession, backend: str, details: dict | None = None
+) -> ModelVersion:
     name = "cellgemma-e4b" if backend == "cellgemma" else "cellgemma-e4b (simulated)"
     existing = db.scalar(select(ModelVersion).where(ModelVersion.name == name))
     if existing:
+        if details:
+            existing.checkpoint = details.get("checkpoint") or existing.checkpoint
+            existing.decoder = details.get("decoder") or existing.decoder
+            existing.revision = details.get("revision") or existing.revision
+            db.commit()
         return existing
     model = ModelVersion(
         name=name,
         backend=backend,
-        checkpoint=inference.MODEL_ID if backend == "cellgemma" else "n/a (simulated stand-in)",
-        decoder="dataset-specific ExpressionDecoder" if backend == "cellgemma" else "n/a",
-        revision="official" if backend == "cellgemma" else "sim-1",
+        checkpoint=(details or {}).get("checkpoint")
+        or (inference.MODEL_ID if backend == "cellgemma" else "n/a (simulated stand-in)"),
+        decoder=(details or {}).get("decoder")
+        or ("dataset-specific ExpressionDecoder" if backend == "cellgemma" else "n/a"),
+        revision=(details or {}).get("revision") or ("official" if backend == "cellgemma" else "sim-1"),
         notes=(
             "Real checkpoint and decoder; official prompt format required."
             if backend == "cellgemma"
@@ -390,7 +412,9 @@ def execute_job(job_id: str) -> None:
             "signature_control": signature.control_population,
             "signature_genes": len(disease_vector),
         }
-        model_version = get_model_version(db, job.backend)
+        model_version = get_model_version(
+            db, job.backend, (result.diagnostics or {}).get("provenance")
+        )
         model_payload = {
             "name": model_version.name,
             "backend": model_version.backend,

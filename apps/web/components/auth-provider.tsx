@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
-import { api, ApiError, getToken, setToken } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import type { User } from "@/lib/types";
 
 interface AuthState {
@@ -21,15 +21,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
-    if (!getToken()) {
-      setUser(null);
-      setLoading(false);
-      return;
-    }
+    // The HttpOnly session cookie is sent automatically; there is no token to read.
     try {
       setUser(await api<User>("/api/auth/me"));
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) setToken(null);
+      if (!(error instanceof ApiError) || error.status !== 401) {
+        // Network/server errors should not silently sign the user out.
+        console.error("Session check failed", error);
+      }
       setUser(null);
     } finally {
       setLoading(false);
@@ -41,20 +40,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [refresh]);
 
   const login = useCallback(async (email: string, password: string) => {
-    const payload = await api<{ token: string; user: User }>("/api/auth/login", {
+    const payload = await api<{ user: User }>("/api/auth/login", {
       method: "POST",
       body: JSON.stringify({ email, password }),
     });
-    setToken(payload.token);
     setUser(payload.user);
   }, []);
 
   const register = useCallback(async (email: string, password: string, name: string) => {
-    const payload = await api<{ token: string; user: User }>("/api/auth/register", {
+    const payload = await api<{ user: User }>("/api/auth/register", {
       method: "POST",
       body: JSON.stringify({ email, password, name }),
     });
-    setToken(payload.token);
     setUser(payload.user);
   }, []);
 
@@ -64,7 +61,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       /* local sign-out still applies */
     }
-    setToken(null);
     setUser(null);
   }, []);
 

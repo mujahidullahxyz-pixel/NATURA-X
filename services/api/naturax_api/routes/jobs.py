@@ -39,19 +39,33 @@ def submit_job(
         raise HTTPException(status_code=404, detail="Perturbation not found for this dataset.")
 
     if payload.backend == "cellgemma":
-        from science.inference import OfficialCellGemmaAdapter
+        from science.inference import OfficialCellGemmaAdapter, get_adapter
 
-        adapter = OfficialCellGemmaAdapter()
+        adapter = get_adapter("cellgemma")
         if not adapter.configured():
             raise HTTPException(
                 status_code=409,
                 detail=(
                     "Official CellGemma backend is not configured on this deployment. "
-                    "It requires a GPU worker, the google/cellgemma-e4b checkpoint and a "
-                    "dataset-specific ExpressionDecoder. Use the simulated backend to "
-                    "exercise the workflow."
+                    "It requires the separate GPU inference service "
+                    "(NATURAX_INFERENCE_SERVICE_URL + NATURAX_INFERENCE_SERVICE_TOKEN), "
+                    "the google/cellgemma-e4b checkpoint and a dataset-specific "
+                    "ExpressionDecoder. Use the simulated backend to exercise the workflow."
                 ),
             )
+        smiles = (perturbation.meta or {}).get("smiles")
+        from ..config import CELLGEMMA_REQUIRE_SMILES
+
+        if CELLGEMMA_REQUIRE_SMILES and not smiles and perturbation.target is None:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "CellGemma small-molecule inference requires a canonical SMILES in the "
+                    "dataset manifest (perturbations[].smiles) or a smiles column in the cell "
+                    "metadata. Refusing to invent one."
+                ),
+            )
+        _ = OfficialCellGemmaAdapter  # keep the guard import explicit
 
     job = PredictionJob(
         user_id=user.id,

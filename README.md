@@ -20,12 +20,12 @@ perturbation, one prediction, one reproducible report** — with every stage sep
 | --- | --- |
 | Web app | Next.js 15 + TypeScript + Tailwind: Overview, Data Explorer, Cell Analyzer, Perturbation Lab, Results, print-ready report |
 | API | FastAPI + Pydantic + SQLAlchemy, token sessions, per-user isolation |
-| Metadata | SQLite locally, PostgreSQL-ready (SQLAlchemy URL), immutable provenance records |
-| Jobs | Background worker with status, stage, progress, retry-safe failure recording |
-| Inference | `SimulatedCellGemma` (clearly labelled) + guarded `google/cellgemma-e4b` adapter |
+| Metadata | PostgreSQL 16 in deployment (Alembic migrations), SQLite for local tests; immutable provenance records |
+| Jobs | Separate DB-backed worker: `SKIP LOCKED` claims, heartbeat, lease recovery, status/stage/progress |
+| Inference | `SimulatedCellGemma` (clearly labelled) + `RemoteCellGemmaAdapter` calling a separate GPU service |
 | Science | QC, gene harmonization, log1p(CPM), Welch DE + BH FDR, signed signature D, reversal scoring with bootstrap CI, pathway enrichment, evaluation with baselines |
 | Reports | CSV, JSON and Markdown exports plus a printable result page; provenance hash in every report |
-| Tests | 18 unit + integration tests covering science, auth, jobs, reproducibility and tenant isolation |
+| Tests | 69 unit + integration tests covering science, auth, sessions/CSRF, rate limits, uploads, jobs, worker claims, storage, migrations and tenant isolation |
 
 ### Scientific pipeline
 
@@ -155,8 +155,10 @@ infrastructure/docker/    container definitions
 
 ## API summary
 
-All endpoints except `/api/health`, `/api/meta`, `/api/auth/*` require
-`Authorization: Bearer <token>`.
+All endpoints except `/api/health`, `/api/health/ready`, `/api/meta` and
+`/api/auth/*` require an HttpOnly session cookie (browsers) or
+`Authorization: Bearer <token>` (API clients). Cookie-authenticated mutations
+must also send `X-CSRF-Token` matching the `naturax_csrf` cookie.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -186,14 +188,24 @@ job with the same seed and dataset checksum reproduces the output exactly for th
 
 ## Deployment notes
 
-- Frontend: any Node host (Vercel-compatible); it proxies `/api` to the API origin.
-- API: container from `infrastructure/docker/Dockerfile.api`; use PostgreSQL for multi-user
-  deployments (`NATURAX_DATABASE_URL`).
-- Inference: a separate GPU worker. Do not run multi-billion-parameter inference in ordinary
-  serverless request handlers. Large files belong in object storage, metadata in PostgreSQL.
-- Set `NATURAX_DEMO_PASSWORD` (and preferably disable demo seeding) before exposing an instance.
-- `docker-compose.yml` and both Dockerfiles are provided; they were **not executed** in this
-  environment (the preview runs the API and web server directly).
+The application is packaged as five separated services: Next.js web, FastAPI,
+PostgreSQL, a job worker and a GPU CellGemma inference service.
+
+- `docker compose build && docker compose up -d db api worker web` runs the CPU
+  stack; `docker compose --profile gpu up -d inference` adds the GPU service on
+  a CUDA host.
+- Migrations are Alembic revisions under `migrations/`; the API and worker apply
+  them at startup, and `python -m naturax_api.migrate` applies them explicitly.
+- `GET /api/health/ready` reports database, storage, migration revision and
+  worker heartbeats.
+- Use PostgreSQL (`NATURAX_DATABASE_URL`) and object storage for any shared
+  deployment. Production refuses the default demo password and seeds no demo
+  account unless explicitly enabled.
+- Full configuration, TLS, backups and scaling:
+  [`docs/infrastructure/deployment.md`](docs/infrastructure/deployment.md).
+- Docker was unavailable in the development sandbox, so the images have not been
+  built here; the API/worker/web processes and PostgreSQL were run directly and
+  verified (see the cloud test report).
 
 ## Validation, security and the alpha milestone
 
@@ -207,6 +219,25 @@ job with the same seed and dataset checksum reproduces the output exactly for th
 
 Development continues on the `nx-001-validation` branch; the tag is the resting point.
 
+## Cloud infrastructure branch
+
+`nx-001-cloud-infra` adds the portable deployment architecture without changing
+the frozen alpha (`nx-001-alpha`). Documents:
+
+- `docs/infrastructure/nx-001-cloud-infrastructure-assessment.md` — measured
+  sandbox capabilities and the hosting verdict.
+- `docs/infrastructure/deployment.md` — Compose deployment, migrations, health,
+  backups, TLS and scaling.
+- `docs/infrastructure/nx-001-cellgemma-service.md` — GPU service, assets,
+  provenance and the remaining real-inference blockers.
+- `docs/security/nx-001-security-remediation.md` — status of every prior finding.
+- `docs/validation/nx-001-cloud-test-report.md` — executed commands and results.
+
+Freebuff Cloud is a temporary development sandbox (no Docker, no GPU, no
+persistent processes), so there is **no permanent production URL**; the preview
+is a live demonstration only. The Compose package targets infrastructure the
+owner controls.
+
 ## Known limitations
 
 - The GPU path for CellGemma is scaffolded and guarded, but has not been validated on a GPU here:
@@ -217,6 +248,12 @@ Development continues on the `nx-001-validation` branch; the tag is the resting 
 - Pathway enrichment uses a bundled curated subset (`naturax-curated-v1`), not full Reactome/GSEA.
 - PDF export is via browser print; only CSV/JSON/Markdown are generated server-side.
 - The reversal score is directional only; it is not a mechanism, dose-response, or safety model.
+- Docker images and Compose were written but not built here (no Docker daemon); no TLS proxy,
+  backup drill or load test was executed in the sandbox.
+- Authentication rate limiting is in-process; run sticky sessions or a shared counter store when
+  scaling the API beyond one replica.
+- Real CellGemma inference is unverified: no CUDA device, checkpoint, decoder or licensed data
+  was available. The service refuses rather than simulating.
 
 ## Licence
 

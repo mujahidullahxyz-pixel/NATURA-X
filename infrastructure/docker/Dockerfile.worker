@@ -1,0 +1,29 @@
+# Background scientific job worker. Same code as the API, different process.
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PYTHONPATH=/app/services/api:/app
+
+WORKDIR /app
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libhdf5-103-1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --uid 10001 naturax
+
+COPY requirements.txt ./
+RUN pip install -r requirements.txt
+
+COPY alembic.ini ./
+COPY migrations ./migrations
+COPY science ./science
+COPY datasets ./datasets
+COPY services ./services
+COPY infrastructure/docker/entrypoint.worker.sh /usr/local/bin/entrypoint.worker.sh
+RUN chmod 0755 /usr/local/bin/entrypoint.worker.sh \
+    && mkdir -p /data/storage && chown -R naturax:naturax /app /data
+
+USER naturax
+CMD ["/usr/local/bin/entrypoint.worker.sh"]

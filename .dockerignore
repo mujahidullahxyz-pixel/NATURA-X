@@ -1,0 +1,16 @@
+.git
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+node_modules
+apps/web/.next
+apps/web/node_modules
+var
+models
+docs
+artifacts
+*.log
+.env
+.env.*
+!.env.example

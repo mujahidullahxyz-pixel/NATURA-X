@@ -1,6 +1,6 @@
 "use client";
 
-const TOKEN_KEY = "naturax.token";
+const CSRF_COOKIE = "naturax_csrf";
 
 export class ApiError extends Error {
   status: number;
@@ -10,24 +10,31 @@ export class ApiError extends Error {
   }
 }
 
-export function getToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return window.localStorage.getItem(TOKEN_KEY);
-}
-
-export function setToken(token: string | null) {
-  if (typeof window === "undefined") return;
-  if (token) window.localStorage.setItem(TOKEN_KEY, token);
-  else window.localStorage.removeItem(TOKEN_KEY);
+function csrfToken(): string | null {
+  if (typeof document === "undefined") return null;
+  const prefix = `${CSRF_COOKIE}=`;
+  const entry = document.cookie.split("; ").find((item) => item.startsWith(prefix));
+  if (!entry) return null;
+  return decodeURIComponent(entry.slice(prefix.length));
 }
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
-  const token = getToken();
-  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const method = (init.method ?? "GET").toUpperCase();
   if (!(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
+  // The session lives in an HttpOnly cookie, which browsers attach
+  // automatically. Mutations also echo the CSRF cookie in a header so a
+  // cross-site request cannot ride the cookie.
+  if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
+    const token = csrfToken();
+    if (token) headers.set("X-CSRF-Token", token);
+  }
 
-  const response = await fetch(path, { ...init, headers });
+  const response = await fetch(path, {
+    ...init,
+    headers,
+    credentials: "same-origin",
+  });
   if (!response.ok) {
     let detail = response.statusText;
     try {
@@ -44,9 +51,8 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export async function downloadReport(predictionId: string, extension: "csv" | "json" | "md") {
-  const token = getToken();
   const response = await fetch(`/api/predictions/${predictionId}/report.${extension}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    credentials: "same-origin",
   });
   if (!response.ok) throw new ApiError(response.status, "Report download failed.");
   const blob = await response.blob();

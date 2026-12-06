@@ -6,12 +6,14 @@ import { useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { ApiError } from "@/lib/api";
 
+const DEMO_MODE = process.env.NEXT_PUBLIC_DEMO_MODE === "1";
+
 export default function LoginPage() {
   const router = useRouter();
   const { login, register, user } = useAuth();
   const [mode, setMode] = useState<"login" | "register">("login");
-  const [email, setEmail] = useState("demo@natura-x.org");
-  const [password, setPassword] = useState("naturax-demo");
+  const [email, setEmail] = useState(DEMO_MODE ? "demo@natura-x.org" : "");
+  const [password, setPassword] = useState(DEMO_MODE ? "naturax-demo" : "");
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -83,7 +85,7 @@ export default function LoginPage() {
           </h1>
           <p className="mt-1 text-sm text-slate-500">
             {mode === "login"
-              ? "Session tokens are stored locally in this browser."
+              ? "Signed in with a secure, HttpOnly session cookie."
               : "Each account gets an isolated project, datasets and results."}
           </p>
 
@@ -142,14 +144,18 @@ export default function LoginPage() {
             {mode === "login" ? "Need an account? Register" : "Already registered? Sign in"}
           </button>
 
-          <div className="mt-8 rounded-md border border-ink-700/70 bg-ink-900/60 p-3">
-            <p className="label">Demo workspace</p>
-            <p className="mt-1 font-mono text-[11px] text-slate-400">demo@natura-x.org / naturax-demo</p>
-            <p className="mt-1 text-[11px] leading-relaxed text-slate-600">
-              Seeded with the synthetic NX-001 dataset, one completed prediction and all five
-              perturbations. Outputs are labelled simulated.
-            </p>
-          </div>
+          {DEMO_MODE ? (
+            <div className="mt-8 rounded-md border border-ink-700/70 bg-ink-900/60 p-3">
+              <p className="label">Demo workspace</p>
+              <p className="mt-1 font-mono text-[11px] text-slate-400">
+                demo@natura-x.org / naturax-demo
+              </p>
+              <p className="mt-1 text-[11px] leading-relaxed text-slate-600">
+                Development only, seeded with the synthetic NX-001 dataset. Outputs are labelled
+                simulated. Production deployments seed no demo account.
+              </p>
+            </div>
+          ) : null}
         </form>
       </div>
     </div>

@@ -1,0 +1,31 @@
+# CellGemma GPU inference service.
+# Requires the NVIDIA container runtime on the host (`--gpus all`).
+FROM nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    HF_HOME=/models/hf-cache \
+    PYTHONPATH=/app/services/inference
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3.11 python3-pip python3.11-dev \
+    && rm -rf /var/lib/apt/lists/* \
+    && ln -sf /usr/bin/python3.11 /usr/local/bin/python
+
+WORKDIR /app
+COPY services/inference/requirements.txt ./services/inference/requirements.txt
+RUN python -m pip install --upgrade pip \
+    && python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cu124 \
+    && python -m pip install -r services/inference/requirements.txt
+
+COPY services/inference ./services/inference
+
+# Model weights, decoders and helper assets are mounted read-only, never baked in.
+VOLUME ["/models"]
+
+EXPOSE 8100
+HEALTHCHECK --interval=30s --timeout=5s --start-period=300s --retries=5 \
+    CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=4).status==200 else 1)"
+
+CMD ["uvicorn", "cellgemma_service.app:app", "--host", "0.0.0.0", "--port", "8100", "--workers", "1"]

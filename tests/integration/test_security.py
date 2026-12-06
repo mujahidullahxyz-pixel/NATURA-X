@@ -70,6 +70,7 @@ def test_login_does_not_reveal_whether_an_account_exists(client):
     [None, "", "Bearer", "Bearer ", "Basic abc", "Bearer not-a-real-token", f"Bearer {'a' * 4096}"],
 )
 def test_malformed_authorization_is_rejected_without_server_error(client, header):
+    client.cookies.clear()  # simulate a browser with no session cookie
     headers = {} if header is None else {"Authorization": header}
     response = client.get("/api/datasets", headers=headers)
     assert response.status_code == 401
@@ -221,6 +222,7 @@ def test_rejected_input_does_not_leak_internals(client):
 
 
 def test_protected_routes_reject_missing_credentials(client):
+    client.cookies.clear()
     for path in (
         "/api/datasets",
         "/api/signatures",
@@ -242,8 +244,17 @@ def test_public_endpoints_expose_no_account_data(client):
     assert "@" not in meta.text
 
 
-def test_cors_policy_is_explicit_and_non_credentialed(client):
-    preflight = client.options(
+def test_security_headers_are_present(client):
+    response = client.get("/api/health")
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["referrer-policy"] == "no-referrer"
+    assert response.headers["x-frame-options"] == "DENY"
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["x-request-id"]
+
+
+def test_cors_rejects_unlisted_origins(client):
+    evil = client.options(
         "/api/datasets",
         headers={
             "Origin": "https://evil.example",
@@ -251,6 +262,18 @@ def test_cors_policy_is_explicit_and_non_credentialed(client):
             "Access-Control-Request-Headers": "authorization",
         },
     )
-    # Documented current state: wildcard origin, credentials disabled.
-    assert preflight.status_code in (200, 204)
-    assert preflight.headers.get("access-control-allow-credentials") is None
+    # Starlette rejects a disallowed origin; either way no CORS grant is sent.
+    assert evil.status_code in (200, 204, 400)
+    assert evil.headers.get("access-control-allow-origin") is None
+
+    allowed = client.options(
+        "/api/datasets",
+        headers={
+            "Origin": "http://localhost:3000",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "authorization",
+        },
+    )
+    assert allowed.status_code in (200, 204)
+    assert allowed.headers.get("access-control-allow-origin") == "http://localhost:3000"
+    assert allowed.headers.get("access-control-allow-credentials") == "true"

@@ -53,6 +53,7 @@ def dataset_detail(dataset: Dataset) -> dict:
             "timepoint_h": p.timepoint_h,
             "cell_line": p.cell_line,
             "population": p.population,
+            "smiles": (p.meta or {}).get("smiles"),
             "metadata": p.meta,
         }
         for p in (version.perturbation_rows if version else [])

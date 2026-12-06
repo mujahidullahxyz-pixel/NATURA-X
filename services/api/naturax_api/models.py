@@ -249,6 +249,16 @@ class PathwayResult(Base):
     prediction: Mapped[Prediction] = relationship(back_populates="pathway_results")
 
 
+class WorkerHeartbeat(Base):
+    """Liveness row for each job-worker process."""
+
+    __tablename__ = "worker_heartbeats"
+    id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+    state: Mapped[str] = mapped_column(String(80), default="starting")
+
+
 class Validation(Base):
     __tablename__ = "validations"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid4)

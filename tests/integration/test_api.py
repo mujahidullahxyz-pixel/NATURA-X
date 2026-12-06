@@ -14,6 +14,9 @@ def test_health_and_status(client, auth_headers):
 
 
 def test_unauthenticated_requests_are_rejected(client):
+    # The API now authenticates browsers with an HttpOnly cookie; a fresh
+    # browser has none, so the shared TestClient jar is cleared here.
+    client.cookies.clear()
     assert client.get("/api/datasets").status_code == 401
     assert client.get("/api/predictions").status_code == 401
 

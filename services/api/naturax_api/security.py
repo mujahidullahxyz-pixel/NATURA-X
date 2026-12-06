@@ -1,4 +1,4 @@
-"""Password hashing and session tokens (stdlib only)."""
+"""Password hashing, session tokens and CSRF helpers (stdlib only)."""
 
 from __future__ import annotations
 
@@ -29,9 +29,19 @@ def new_token() -> str:
     return secrets.token_urlsafe(32)
 
 
+def new_csrf_token() -> str:
+    return secrets.token_urlsafe(24)
+
+
 def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
 def session_expiry() -> datetime:
     return datetime.now(timezone.utc) + timedelta(days=DEFAULT_SESSION_DAYS)
+
+
+def csrf_matches(header_value: str | None, cookie_value: str | None) -> bool:
+    if not header_value or not cookie_value:
+        return False
+    return hmac.compare_digest(header_value, cookie_value)

@@ -2,12 +2,34 @@ FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
     PYTHONPATH=/app/services/api:/app
 
 WORKDIR /app
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libhdf5-103-1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --uid 10001 naturax
+
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
-COPY . .
+RUN pip install -r requirements.txt
+
+COPY alembic.ini ./
+COPY migrations ./migrations
+COPY science ./science
+COPY datasets ./datasets
+COPY services ./services
+COPY scripts ./scripts
+COPY infrastructure/docker/entrypoint.api.sh /usr/local/bin/entrypoint.api.sh
+RUN chmod 0755 /usr/local/bin/entrypoint.api.sh \
+    && mkdir -p /data/storage && chown -R naturax:naturax /app /data
+
+USER naturax
 
 EXPOSE 8000
-CMD ["uvicorn", "naturax_api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=5 \
+    CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4).status==200 else 1)"
+
+ENTRYPOINT ["/usr/local/bin/entrypoint.api.sh"]
+CMD ["uvicorn", "naturax_api.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]

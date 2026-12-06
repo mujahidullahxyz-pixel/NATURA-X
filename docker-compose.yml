@@ -1,29 +1,134 @@
-# Local container stack. Verified only by inspection in this environment:
-# the development preview runs the API and web server directly.
+# NATURA-X production-shaped stack.
+#
+#   cp .env.example .env   # fill in POSTGRES_PASSWORD and the tokens
+#   docker compose up -d --build
+#   docker compose --profile gpu up -d inference   # only on a CUDA host with the model mounted
+#
+# The GPU inference service is behind the "gpu" profile so the rest of the stack
+# runs on an ordinary host. Without it, backend="cellgemma" jobs fail honestly
+# (the API reports the service as not configured) instead of being simulated.
+
+name: naturax
+
+x-api-environment: &api-environment
+  NATURAX_ENV: production
+  NATURAX_DATABASE_URL: postgresql+psycopg://naturax:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/naturax
+  NATURAX_DATABASE_POOL_SIZE: ${NATURAX_DATABASE_POOL_SIZE:-5}
+  NATURAX_STORAGE_BACKEND: ${NATURAX_STORAGE_BACKEND:-local}
+  NATURAX_STORAGE_DIR: /data/storage
+  NATURAX_S3_BUCKET: ${NATURAX_S3_BUCKET:-}
+  NATURAX_S3_PREFIX: ${NATURAX_S3_PREFIX:-naturax}
+  NATURAX_S3_REGION: ${NATURAX_S3_REGION:-}
+  NATURAX_S3_ENDPOINT_URL: ${NATURAX_S3_ENDPOINT_URL:-}
+  NATURAX_S3_ACCESS_KEY_ID: ${NATURAX_S3_ACCESS_KEY_ID:-}
+  NATURAX_S3_SECRET_ACCESS_KEY: ${NATURAX_S3_SECRET_ACCESS_KEY:-}
+  NATURAX_SEED_DEMO: ${NATURAX_SEED_DEMO:-0}
+  NATURAX_DEMO_EMAIL: ${NATURAX_DEMO_EMAIL:-demo@natura-x.org}
+  NATURAX_DEMO_PASSWORD: ${NATURAX_DEMO_PASSWORD:-}
+  NATURAX_ALLOWED_ORIGINS: ${NATURAX_ALLOWED_ORIGINS:-http://localhost:3000}
+  NATURAX_COOKIE_SECURE: ${NATURAX_COOKIE_SECURE:-false}
+  NATURAX_TRUST_PROXY_HEADERS: ${NATURAX_TRUST_PROXY_HEADERS:-1}
+  NATURAX_EMBEDDED_WORKER: "0"
+  NATURAX_RATE_LIMIT_ENABLED: "1"
+  NATURAX_INFERENCE_SERVICE_URL: ${NATURAX_INFERENCE_SERVICE_URL:-http://inference:8100}
+  NATURAX_INFERENCE_SERVICE_TOKEN: ${NATURAX_INFERENCE_SERVICE_TOKEN:-}
+  NATURAX_INFERENCE_TIMEOUT_SECONDS: ${NATURAX_INFERENCE_TIMEOUT_SECONDS:-900}
+  NATURAX_CELLGEMMA_DECODER: ${NATURAX_CELLGEMMA_DECODER:-tahoe}
+
 services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: naturax
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: naturax
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U naturax -d naturax"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    # Not published: only the compose network reaches the database.
+
   api:
     build:
       context: .
       dockerfile: infrastructure/docker/Dockerfile.api
-    environment:
-      NATURAX_DATABASE_URL: sqlite:////data/naturax.db
-      NATURAX_STORAGE_DIR: /data/storage
-      NATURAX_DEMO_PASSWORD: ${NATURAX_DEMO_PASSWORD:-naturax-demo}
+    restart: unless-stopped
+    environment: *api-environment
     volumes:
       - naturax-data:/data
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
-      - "8000:8000"
+      - "${API_PORT:-8000}:8000"
+
+  worker:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.worker
+    restart: unless-stopped
+    environment:
+      <<: *api-environment
+      NATURAX_WORKER_ID: worker-1
+    volumes:
+      - naturax-data:/data
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-m", "naturax_api.worker_health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
 
   web:
     build:
       context: .
       dockerfile: infrastructure/docker/Dockerfile.web
+      args:
+        NEXT_PUBLIC_DEMO_MODE: ${NEXT_PUBLIC_DEMO_MODE:-0}
+    restart: unless-stopped
     environment:
       NATURAX_API_URL: http://api:8000
-    ports:
-      - "3000:3000"
     depends_on:
       - api
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+
+  inference:
+    profiles: ["gpu"]
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.inference
+    restart: unless-stopped
+    environment:
+      NATURAX_INFERENCE_SERVICE_TOKEN: ${NATURAX_INFERENCE_SERVICE_TOKEN:?set NATURAX_INFERENCE_SERVICE_TOKEN in .env}
+      NATURAX_CELLGEMMA_CHECKPOINT: ${NATURAX_CELLGEMMA_CHECKPOINT:-google/cellgemma-e4b}
+      NATURAX_CELLGEMMA_REVISION: ${NATURAX_CELLGEMMA_REVISION:-main}
+      NATURAX_CELLGEMMA_DTYPE: ${NATURAX_CELLGEMMA_DTYPE:-bfloat16}
+      NATURAX_CELLGEMMA_MIN_VRAM_GB: ${NATURAX_CELLGEMMA_MIN_VRAM_GB:-18}
+      NATURAX_CELLGEMMA_MAX_NEW_TOKENS: ${NATURAX_CELLGEMMA_MAX_NEW_TOKENS:-8192}
+      NATURAX_DECODER_DIR: /models/decoders
+      NATURAX_CELLGEMMA_ASSETS: /models/assets
+      HF_HOME: /models/hf-cache
+      HUGGING_FACE_HUB_TOKEN: ${HUGGING_FACE_HUB_TOKEN:-}
+    volumes:
+      - ${NATURAX_MODEL_DIR:-./models}:/models
+    ports:
+      - "${INFERENCE_PORT:-8100}:8100"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
 
 volumes:
+  pgdata:
   naturax-data:

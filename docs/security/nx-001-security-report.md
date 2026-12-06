@@ -1,5 +1,11 @@
 # NX-001 security test report (alpha)
 
+> **Status update (2026-12-06, branch `nx-001-cloud-infra`).** Findings F-1 to F-5
+> are fixed and covered by tests; F-6 is mitigated; F-7 is accepted; F-8 is
+> documented for operators. See
+> [`nx-001-security-remediation.md`](nx-001-security-remediation.md) for the
+> current status and evidence. The text below is the original alpha snapshot.
+
 Date: 2026-12-06 · Scope: FastAPI service in `services/api/` (API v0.1.0, SQLite) ·
 Suite: `tests/integration/test_security.py` (20 tests) ·
 Full suite: 38 passed.

@@ -6,7 +6,12 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
-from science.inference import MODEL_ID, OFFICIAL_NOTEBOOK, OfficialCellGemmaAdapter
+from science.inference import (
+    MODEL_ID,
+    OFFICIAL_NOTEBOOK,
+    OfficialCellGemmaAdapter,
+    cellgemma_service_status,
+)
 from science.pathway_sets import PATHWAY_SETS, PATHWAY_VERSION
 from science.reproducibility import software_versions
 
@@ -27,6 +32,17 @@ def status(user: User = Depends(get_current_user), db: DbSession = Depends(get_d
 
     adapter = OfficialCellGemmaAdapter()
     gpu_available = OfficialCellGemmaAdapter.gpu_available()
+    service = cellgemma_service_status()
+    service_ready = bool(service.get("ready"))
+    if adapter.configured() and gpu_available:
+        cellgemma_reason = "Ready in-process on this GPU host."
+    elif service_ready:
+        cellgemma_reason = "Ready via the GPU inference service."
+    else:
+        cellgemma_reason = (
+            "Requires the GPU inference service with a CUDA device, the official "
+            "checkpoint and decoder assets. No silent fallback is used."
+        )
     from ..models import ModelVersion
 
     versions = db.scalars(select(ModelVersion).order_by(ModelVersion.created_at.desc())).all()
@@ -48,17 +64,14 @@ def status(user: User = Depends(get_current_user), db: DbSession = Depends(get_d
                 ),
             },
             "cellgemma": {
-                "available": adapter.configured() and gpu_available,
-                "configured": adapter.configured(),
+                "available": service_ready or (adapter.configured() and gpu_available),
+                "configured": bool(service.get("configured")) or adapter.configured(),
                 "gpu_available": gpu_available,
                 "checkpoint": MODEL_ID,
                 "decoder": "dataset-specific ExpressionDecoder (required)",
                 "reference": OFFICIAL_NOTEBOOK,
-                "reason": (
-                    "Ready on this GPU worker."
-                    if adapter.configured() and gpu_available
-                    else "Requires a CUDA GPU, the official checkpoint and decoder assets."
-                ),
+                "service": service,
+                "reason": cellgemma_reason,
             },
         },
         model_versions=[
