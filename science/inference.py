@@ -1,6 +1,6 @@
 """CellGemma inference adapters.
 
-Three backends exist and are never conflated:
+Two backends exist and are never conflated:
 
 ``SimulatedCellGemma``
     A deterministic, documented simulation of a perturbation-response model.
@@ -11,10 +11,6 @@ Three backends exist and are never conflated:
     (``services/inference``), which loads ``google/cellgemma-e4b`` and the
     dataset-specific ``ExpressionDecoder``. It fails loudly with the service's
     blockers; it never falls back to simulated output.
-
-``OfficialCellGemmaAdapter``
-    In-process guard retained for deployments that embed the model. It refuses
-    to run unless prompt builder, generator and decoder are supplied.
 """
 
 from __future__ import annotations
@@ -216,8 +212,6 @@ class RemoteCellGemmaAdapter:
     def health(self, timeout: float = 5.0) -> dict:
         if not self.base_url:
             return {"reachable": False, "ready": False, "error": "service URL not configured"}
-        import httpx
-
         try:
             with self._client() as client:
                 response = client.get("/health", timeout=timeout)
@@ -320,48 +314,6 @@ class RemoteCellGemmaAdapter:
         )
 
 
-class OfficialCellGemmaAdapter:
-    """In-process guard for embedding the real model in this API.
-
-    Kept deliberately inert: the supported deployment runs the model in
-    ``services/inference`` instead. If an operator embeds it, they must supply
-    the official prompt builder, generator and decoder; nothing is invented.
-    """
-
-    backend = "cellgemma"
-    name = MODEL_ID
-
-    def __init__(self, decoder_path: str | None = None, prompt_builder=None, decoder=None,
-                 generator=None):
-        self.decoder_path = decoder_path or os.environ.get("NATURAX_DECODER_PATH")
-        self.prompt_builder = prompt_builder
-        self.decoder = decoder
-        self.generator = generator
-
-    @staticmethod
-    def gpu_available() -> bool:
-        try:
-            import torch  # noqa: F401
-        except Exception:  # pragma: no cover - optional dependency
-            return False
-        import torch
-
-        return bool(torch.cuda.is_available())
-
-    def configured(self) -> bool:
-        return bool(self.prompt_builder and self.decoder and self.generator and self.decoder_path)
-
-    def predict(self, genes, disease_vector, perturbation, seed=0) -> InferenceResult:
-        if not self.configured():
-            raise CellGemmaNotConfigured(
-                "In-process CellGemma is not configured. Deploy services/inference and set "
-                "NATURAX_INFERENCE_SERVICE_URL, or supply prompt builder, generator and decoder."
-            )
-        raise CellGemmaNotConfigured(
-            "In-process inference path is not implemented; use services/inference."
-        )
-
-
 _status_lock = threading.Lock()
 _status_cache: dict = {"at": 0.0, "value": None}
 
@@ -407,7 +359,5 @@ def get_adapter(backend: str = "simulated", **kwargs):
     if backend == "simulated":
         return SimulatedCellGemma(**kwargs)
     if backend == "cellgemma":
-        if os.environ.get("NATURAX_INFERENCE_SERVICE_URL"):
-            return RemoteCellGemmaAdapter(**kwargs)
-        return OfficialCellGemmaAdapter(**kwargs)
+        return RemoteCellGemmaAdapter(**kwargs)
     raise ValueError(f"Unknown inference backend: {backend}")

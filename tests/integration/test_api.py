@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import io
-
 
 def test_health_and_status(client, auth_headers):
     assert client.get("/api/health").json()["status"] == "ok"

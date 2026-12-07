@@ -25,8 +25,8 @@ from sqlalchemy import select
 
 from .analysis import execute_job
 from .config import (
-    AUTO_MIGRATE,
     EMBEDDED_WORKER,
+    SCHEMA_WAIT_SECONDS,
     WORKER_HEARTBEAT_SECONDS,
     WORKER_LEASE_SECONDS,
     WORKER_POLL_SECONDS,
@@ -255,30 +255,27 @@ def enqueue(job_id: str) -> None:
         start_worker()
 
 
-def ensure_schema(timeout: float = 120.0) -> bool:
-    """Wait for the schema, applying migrations once if it is absent."""
+def ensure_schema(timeout: float | None = None) -> bool:
+    """Wait until the API has applied migrations; never migrate from the worker.
+
+    Two processes running Alembic at the same time produced a duplicate baseline
+    upgrade attempt, so migrations belong to the API entrypoint, which serialises
+    them with a database lock. The worker only polls for the Alembic revision.
+    """
     from sqlalchemy import text
 
-    from .migrations_runner import run_migrations, schema_is_managed
-
-    deadline = time.time() + timeout
-    attempted = False
+    wait_seconds = SCHEMA_WAIT_SECONDS if timeout is None else timeout
+    deadline = time.time() + wait_seconds
+    logger.info("Waiting up to %.0fs for the API to apply database migrations", wait_seconds)
     while time.time() < deadline:
         db = SessionLocal()
         try:
-            db.execute(text("SELECT 1 FROM prediction_jobs LIMIT 1"))
+            db.execute(text("SELECT version_num FROM alembic_version"))
             return True
         except Exception:  # noqa: BLE001 - table absent or database starting
             db.rollback()
         finally:
             db.close()
-        if not attempted and AUTO_MIGRATE and schema_is_managed():
-            attempted = True
-            try:
-                run_migrations()
-                continue
-            except Exception:  # noqa: BLE001 - another process may be migrating
-                logger.warning("Worker migration attempt failed; waiting for the API", exc_info=True)
         time.sleep(2)
     return False
 
@@ -288,7 +285,10 @@ def main() -> None:  # pragma: no cover - process entry point
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
     if not ensure_schema():
-        logger.error("Database schema is unavailable; worker exiting")
+        logger.error(
+            "Database schema is unavailable after %.0fs; worker exiting (the API applies migrations)",
+            SCHEMA_WAIT_SECONDS,
+        )
         raise SystemExit(1)
     stop = threading.Event()
 

@@ -1,8 +1,10 @@
 # CellGemma integration plan (NX-001, verified against upstream docs)
 
-Status: plan only. Nothing in this document has been executed against the real model;
-the current adapter (`science/inference.py::OfficialCellGemmaAdapter`) refuses to run
-without configuration, and the API returns HTTP 409 rather than simulating.
+Status: plan only — this document records the plan and was not executed against the real
+model. The shipped client is `science/inference.py::RemoteCellGemmaAdapter`, calling the
+GPU service in `services/inference`; the API returns HTTP 409 rather than simulating when
+that service is not configured or not ready. Steps below that name an in-process adapter
+describe the superseded plan.
 
 Verified on 2026-12-06 against:
 
@@ -45,7 +47,7 @@ Verified on 2026-12-06 against:
 
 1. **Pin assets.** Record `huggingface_hub` revision SHAs for the checkpoint, `decoders/tahoe/*`, `controls_sample.json`, `kg_sentences.json`. Add them to `docs/` and to provenance.
 2. **Data model.** Add `smiles` (nullable) to the perturbation manifest schema and to `Perturbation.meta`; plumb through `ingest.create_dataset` and the dataset detail serializer.
-3. **Adapter.** Implement `OfficialCellGemmaAdapter` with three injected callables — `prompt_builder(batch)`, `generate(prompt) -> str`, `decoder(tokens, batch) -> np.ndarray` — so the ported notebook code is testable with fakes on CPU (`tests/unit/test_cellgemma_adapter.py`). Keep the existing refusal when any is missing.
+3. **Adapter.** Shipped as `RemoteCellGemmaAdapter` (API client) plus the GPU service in `services/inference`, which owns the checkpoint, prompt builder and decoder. The API refuses with 409 when the service is not configured; `tests/unit/test_cellgemma_adapter.py` and `tests/integration/test_inference_service.py` cover the client contract and the service blockers on CPU.
 4. **Stage 2 alignment.** Convert decoder output (`predicted_expr`, `predicted_lfc`) into the `dict[gene, lfc]` our reversal/evaluation code expects, restricted to signature genes; store the dropped-gene count.
 5. **GPU service.** Wrap the adapter in a small FastAPI/HTTP worker with `/predict` (prompt batch in, ranked tokens + LFC out), request timeout ≥ 120 s for `MAX_NEW_TOKENS=8192`, and concurrency 1 per GPU. The main API calls it, keeping bearer auth and job queue semantics.
 6. **Guardrails.** A prediction job with `backend="cellgemma"` must fail loudly (409/500 with reason) when VRAM, revision, SMILES or decoder is missing — never fall back to simulated.

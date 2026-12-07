@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
@@ -14,7 +13,7 @@ from science.reproducibility import utc_now
 from .analysis import compute_signature, execute_job
 from .config import DEMO_EMAIL, DEMO_NAME, DEMO_PASSWORD, EXAMPLES_DIR, MANIFEST_DIR
 from .ingest import copy_example, create_dataset
-from .models import Dataset, PredictionJob, Project, Signature, User
+from .models import PredictionJob, Project, User
 from .security import hash_password
 
 logger = logging.getLogger("naturax.seed")

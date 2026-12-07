@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session as DbSession
 from ..db import get_db
 from ..deps import get_current_user
 from ..models import Prediction, User
-from ..reporting import gene_rows, to_csv, to_json, to_markdown
+from ..reporting import to_csv, to_json, to_markdown
 from ..schemas import GeneRow, PathwayRow, PredictionOut
 from ..serializers import iso, prediction_context
 

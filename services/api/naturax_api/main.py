@@ -20,7 +20,7 @@ from .config import (
     SEED_DEMO,
     ensure_dirs,
 )
-from .db import Base, SessionLocal, database_label, engine
+from .db import SessionLocal, database_label
 from .migrations_runner import current_revision, run_migrations, schema_is_managed
 from .routes import auth, datasets, jobs, predictions, projects, signatures, system
 from .seed import seed_demo
@@ -37,7 +37,9 @@ async def lifespan(app: FastAPI):
     if AUTO_MIGRATE and schema_is_managed():
         run_migrations()
     else:
-        Base.metadata.create_all(engine)
+        logger.warning(
+            "Automatic migrations are disabled; expecting an already-migrated schema"
+        )
     recover_stale_jobs()
     if SEED_DEMO:
         db = SessionLocal()

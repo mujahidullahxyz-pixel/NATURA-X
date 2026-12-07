@@ -61,8 +61,10 @@ NATURAX_CELLGEMMA_REVISION=<commit-sha-from-the-model-repo>
 
 The service records `model.revision`, decoder file SHA-256 digests, decoder
 config, dtype, GPU name/VRAM/compute capability, temperature, `max_new_tokens`,
-seed, replicate count and the SHA-256 of the exact prompt in every response's
-`provenance`. The API copies that record into the prediction's provenance and
+seed, replicate count, the per-replicate seeding record (CPU `torch.manual_seed`
+plus `torch.cuda.manual_seed_all` on every visible CUDA device, or
+`cuda.available: false` on a CPU-only host) and the SHA-256 of the exact prompt
+in every response's `provenance`. The API copies that record into the prediction's provenance and
 `ModelVersion` row, so a report can be tied to exact assets.
 
 ## Endpoints
@@ -116,6 +118,13 @@ synthetic demo has no SMILES, so real jobs on it are refused.
   do not compare 4-bit results with bf16 baselines.
 - Sampling is `do_sample=True, temperature=0.7`; runs are **not deterministic**.
   Replicates are the unit of stability, and `replicate_agreement` is reported.
+- Replicate `i` seeds both the CPU and CUDA generators with `seed + i`:
+  `torch.manual_seed` **and** `torch.cuda.manual_seed_all`, so the documented
+  replicate seeds actually control GPU sampling rather than only CPU-side
+  randomness. `provenance.generation.seeding` lists the seed applied to each
+  replicate and whether CUDA seeding happened. Seeding does not make GPU
+  sampling bit-reproducible across batch shapes, kernels or hardware revisions;
+  replicate agreement is still the reported stability measure.
 - `max_new_tokens` is capped at 8192 (the benchmark setting); prompt +
   completion must fit the 16K context.
 - Load time is minutes; Compose gives the container a 300 s start period.

@@ -6,7 +6,7 @@ Tests create their own users so they never invalidate the shared demo session.
 
 from __future__ import annotations
 
-import io
+
 import uuid
 from datetime import datetime, timedelta, timezone
 

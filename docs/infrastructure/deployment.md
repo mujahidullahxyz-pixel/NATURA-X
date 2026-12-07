@@ -57,7 +57,17 @@ empty; never enable it on a shared host.
 
 Storage: leave `NATURAX_STORAGE_BACKEND=local` for a single host (the
 `naturax-data` volume). Set `s3` plus `NATURAX_S3_*` for object storage; any
-S3-compatible provider works (AWS S3, Cloudflare R2, MinIO, Wasabi).
+S3-compatible provider is intended to work (AWS S3, Cloudflare R2, MinIO,
+Wasabi).
+
+The S3 backend is executed in tests against a local moto S3 emulator
+(`tests/integration/test_s3_storage.py`: upload, download, delete, prefixing and
+the readiness probe). That proves the code paths and boto3 wiring run, but it
+has **not** been exercised against a real AWS S3, Cloudflare R2 or MinIO bucket
+in this repository. Before relying on it in production, point it at a
+disposable bucket and confirm `GET /api/health/ready` reports
+`"storage": {"backend": "s3", ..., "writable": true}`, then upload and download
+one dataset.
 
 ## 2. Build and start
 
@@ -69,8 +79,19 @@ docker compose ps
 ```
 
 The API container runs `python -m naturax_api.migrate` before `uvicorn`; the
-worker also applies migrations (idempotent) and then starts polling. Migrations
-are Alembic revisions under `migrations/versions/`.
+worker does not migrate. The worker waits for a real Alembic revision: it polls
+`alembic_version` for up to `NATURAX_SCHEMA_WAIT_SECONDS` (default 300) and only
+then starts polling for jobs. If no revision appears in that window it exits with
+status 1 and the container restarts, so a worker that starts before the API
+simply idles until the migration lands.
+
+The schema is created **only** by Alembic. The API no longer falls back to
+`Base.metadata.create_all`: `NATURAX_AUTO_MIGRATE` (default on) makes the API
+apply pending revisions at startup; with it disabled, the database must already
+be at head or queries fail against missing tables. Every Alembic run is
+serialised with a database lock (PostgreSQL advisory lock, SQLite file lock), so
+several API replicas or an operator command cannot race the baseline revision.
+Migrations are Alembic revisions under `migrations/versions/`.
 
 GPU host only, after mounting the model:
 
@@ -130,7 +151,9 @@ docker compose exec api alembic downgrade -1             # last-resort rollback
 ```
 
 Migration failure is fatal at startup by design; fix forward rather than
-running the new API against an old schema.
+running the new API against an old schema. Applying these commands is mandatory
+when `NATURAX_AUTO_MIGRATE` is disabled, because nothing creates missing tables
+implicitly anymore.
 
 ## 6. Backups
 

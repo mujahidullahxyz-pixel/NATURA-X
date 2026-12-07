@@ -205,7 +205,6 @@ def main() -> None:
     disease_keys = list(disease.keys())
     null = {}
     for name, result in predictions.items():
-        pred = np.array([result.predicted_lfc[g] for g in disease_keys], dtype=float)
         draws = np.empty(N_PERMUTATIONS)
         for i in range(N_PERMUTATIONS):
             permuted = dict(zip(disease_keys, perm_rng.permutation(disease_values)))

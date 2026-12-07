@@ -27,6 +27,10 @@ from .prompts import (
 
 MODEL_ID = "google/cellgemma-e4b"
 MAX_CONTEXT_TOKENS = 16384
+SEED_STRATEGY = (
+    "torch.manual_seed and torch.cuda.manual_seed_all per replicate "
+    "(CPU and every visible CUDA device)"
+)
 
 
 def _bool(name: str, default: bool) -> bool:
@@ -34,6 +38,34 @@ def _bool(name: str, default: bool) -> bool:
     if raw is None:
         return default
     return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def seed_generators(torch_module: Any, seed: int) -> dict:
+    """Seed the CPU and every CUDA generator before a sampled generation.
+
+    ``torch.manual_seed`` alone does not control CUDA sampling, so replicate
+    seeds must also be applied with ``torch.cuda.manual_seed_all``. The returned
+    record is stored in provenance so a report states exactly what was seeded.
+    """
+    seed = int(seed)
+    torch_module.manual_seed(seed)
+    cuda_record: dict[str, Any] = {
+        "available": False,
+        "manual_seed_all": False,
+        "device_count": 0,
+    }
+    try:
+        cuda_available = bool(torch_module.cuda.is_available())
+    except Exception:  # noqa: BLE001 - a CPU-only build may not expose cuda
+        cuda_available = False
+    if cuda_available:
+        torch_module.cuda.manual_seed_all(seed)
+        cuda_record = {
+            "available": True,
+            "manual_seed_all": True,
+            "device_count": int(torch_module.cuda.device_count()),
+        }
+    return {"seed": seed, "torch_manual_seed": True, "cuda": cuda_record}
 
 
 @dataclass
@@ -115,11 +147,9 @@ class CellGemmaRuntime:
     def blockers(self) -> list[str]:
         problems: list[str] = []
         try:
-            import torch  # noqa: F401
+            import torch
         except Exception:
-            problems.append("PyTorch is not installed in the inference image.")
-            return problems
-        import torch
+            return ["PyTorch is not installed in the inference image."]
 
         if not torch.cuda.is_available():
             problems.append("No CUDA device is visible to the inference container.")
@@ -323,8 +353,11 @@ class CellGemmaRuntime:
         replicates: list[dict[str, float]] = []
         ranked: list[dict] = []
         response_texts: list[str] = []
+        seed_records: list[dict] = []
         for replicate in range(request.n_replicates):
-            torch.manual_seed(int(request.seed) + replicate)
+            seed_records.append(
+                {"replicate": replicate, **seed_generators(torch, int(request.seed) + replicate)}
+            )
             text = self._generate(prompt, request.temperature, request.max_new_tokens)
             response_texts.append(text)
             predicted_expr, predicted_lfc = reconstruct_expression(
@@ -382,6 +415,8 @@ class CellGemmaRuntime:
                     "max_new_tokens": request.max_new_tokens,
                     "seed": request.seed,
                     "n_replicates": request.n_replicates,
+                    "seed_strategy": SEED_STRATEGY,
+                    "seeding": seed_records,
                 },
                 "control": {"dataset": dataset, "cell_index": cell_idx, "n_genes": len(genes)},
                 "prompt_sha256": __import__("hashlib").sha256(prompt.encode()).hexdigest(),

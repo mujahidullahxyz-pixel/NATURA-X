@@ -21,9 +21,7 @@ COPY migrations ./migrations
 COPY science ./science
 COPY datasets ./datasets
 COPY services ./services
-COPY infrastructure/docker/entrypoint.worker.sh /usr/local/bin/entrypoint.worker.sh
-RUN chmod 0755 /usr/local/bin/entrypoint.worker.sh \
-    && mkdir -p /data/storage && chown -R naturax:naturax /app /data
+RUN mkdir -p /data/storage && chown -R naturax:naturax /app /data
 
 USER naturax
-CMD ["/usr/local/bin/entrypoint.worker.sh"]
+CMD ["python", "-m", "naturax_api.worker"]

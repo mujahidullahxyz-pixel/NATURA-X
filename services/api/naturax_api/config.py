@@ -126,7 +126,10 @@ if STORAGE_BACKEND == "s3" and not S3_BUCKET:
     raise RuntimeError("NATURAX_STORAGE_BACKEND=s3 requires NATURAX_S3_BUCKET.")
 
 # --- Database migrations --------------------------------------------------
+# Only the API applies migrations (serialised by a database lock). The worker
+# waits this long for the schema before exiting; the container then restarts.
 AUTO_MIGRATE = _bool("NATURAX_AUTO_MIGRATE", True)
+SCHEMA_WAIT_SECONDS = _float("NATURAX_SCHEMA_WAIT_SECONDS", 300.0)
 
 # --- Job worker -----------------------------------------------------------
 # In production the worker is its own process/container. Development and tests

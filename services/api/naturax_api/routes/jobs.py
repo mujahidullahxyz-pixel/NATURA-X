@@ -6,10 +6,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
 
+from science.inference import get_adapter
+
 from ..analysis import execute_job
+from ..config import CELLGEMMA_REQUIRE_SMILES
 from ..db import get_db
 from ..deps import get_current_user
-from ..models import DatasetVersion, Perturbation, PredictionJob, Project, Signature, User
+from ..models import DatasetVersion, Perturbation, PredictionJob, Signature, User
 from ..schemas import JobIn, JobOut
 from ..serializers import job_out
 from ..worker import enqueue
@@ -39,8 +42,6 @@ def submit_job(
         raise HTTPException(status_code=404, detail="Perturbation not found for this dataset.")
 
     if payload.backend == "cellgemma":
-        from science.inference import OfficialCellGemmaAdapter, get_adapter
-
         adapter = get_adapter("cellgemma")
         if not adapter.configured():
             raise HTTPException(
@@ -54,8 +55,6 @@ def submit_job(
                 ),
             )
         smiles = (perturbation.meta or {}).get("smiles")
-        from ..config import CELLGEMMA_REQUIRE_SMILES
-
         if CELLGEMMA_REQUIRE_SMILES and not smiles and perturbation.target is None:
             raise HTTPException(
                 status_code=422,
@@ -65,7 +64,6 @@ def submit_job(
                     "metadata. Refusing to invent one."
                 ),
             )
-        _ = OfficialCellGemmaAdapter  # keep the guard import explicit
 
     job = PredictionJob(
         user_id=user.id,

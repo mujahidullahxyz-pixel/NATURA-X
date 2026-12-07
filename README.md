@@ -25,7 +25,7 @@ perturbation, one prediction, one reproducible report** — with every stage sep
 | Inference | `SimulatedCellGemma` (clearly labelled) + `RemoteCellGemmaAdapter` calling a separate GPU service |
 | Science | QC, gene harmonization, log1p(CPM), Welch DE + BH FDR, signed signature D, reversal scoring with bootstrap CI, pathway enrichment, evaluation with baselines |
 | Reports | CSV, JSON and Markdown exports plus a printable result page; provenance hash in every report |
-| Tests | 69 unit + integration tests covering science, auth, sessions/CSRF, rate limits, uploads, jobs, worker claims, storage, migrations and tenant isolation |
+| Tests | 79 unit + integration tests covering science, auth, sessions/CSRF, rate limits, uploads, jobs, worker claims, migrations, tenant isolation, CPU/CUDA replicate seeding, and local/S3 storage (S3 via a local emulator only) |
 
 ### Scientific pipeline
 
@@ -93,18 +93,14 @@ CellGemma. It exists so the workflow, UI, evaluation and reporting can be built 
 a GPU. Every prediction produced by it carries `backend="simulated"` in the database, API response,
 UI badge and report, plus explicit warnings.
 
-`OfficialCellGemmaAdapter` is the real integration point for
-[`google/cellgemma-e4b`](https://huggingface.co/google/cellgemma-e4b). It refuses to run unless:
-
-- a CUDA GPU is present (`pip install -e ".[gpu]"`),
-- the official checkpoint is available,
-- a **dataset-specific `ExpressionDecoder`** is supplied (`NATURAX_DECODER_PATH`),
-- prompt construction and decoding are wired from the
-  [official inference notebook](https://colab.research.google.com/github/google-gemma/docs/blob/main/docs/notebooks/cellgemma-inference.ipynb).
-
-It deliberately does **not** invent a prompt format or decoder mapping. If those pieces are absent,
-API submissions using `backend="cellgemma"` return `409` explaining what is missing — the system
-never silently substitutes simulated output.
+`RemoteCellGemmaAdapter` is the real integration point for
+[`google/cellgemma-e4b`](https://huggingface.co/google/cellgemma-e4b). It calls the separate GPU
+inference service in `services/inference`, which loads the official checkpoint and a
+**dataset-specific `ExpressionDecoder`** using the prompt format and decoding from the
+[official inference notebook](https://colab.research.google.com/github/google-gemma/docs/blob/main/docs/notebooks/cellgemma-inference.ipynb).
+The model is never loaded inside the API process. API submissions using `backend="cellgemma"`
+return `409` unless `NATURAX_INFERENCE_SERVICE_URL` and `NATURAX_INFERENCE_SERVICE_TOKEN` are set
+and the service reports ready — the system never silently substitutes simulated output.
 
 The simulated adapter's generative model is:
 
@@ -194,8 +190,9 @@ PostgreSQL, a job worker and a GPU CellGemma inference service.
 - `docker compose build && docker compose up -d db api worker web` runs the CPU
   stack; `docker compose --profile gpu up -d inference` adds the GPU service on
   a CUDA host.
-- Migrations are Alembic revisions under `migrations/`; the API and worker apply
-  them at startup, and `python -m naturax_api.migrate` applies them explicitly.
+- Migrations are Alembic revisions under `migrations/`; the API applies them at
+  startup (serialised by a database lock), the worker waits for the schema, and
+  `python -m naturax_api.migrate` applies them explicitly.
 - `GET /api/health/ready` reports database, storage, migration revision and
   worker heartbeats.
 - Use PostgreSQL (`NATURAX_DATABASE_URL`) and object storage for any shared

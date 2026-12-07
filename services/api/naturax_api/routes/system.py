@@ -6,12 +6,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
-from science.inference import (
-    MODEL_ID,
-    OFFICIAL_NOTEBOOK,
-    OfficialCellGemmaAdapter,
-    cellgemma_service_status,
-)
+from science.inference import MODEL_ID, OFFICIAL_NOTEBOOK, cellgemma_service_status
 from science.pathway_sets import PATHWAY_SETS, PATHWAY_VERSION
 from science.reproducibility import software_versions
 
@@ -30,13 +25,10 @@ def status(user: User = Depends(get_current_user), db: DbSession = Depends(get_d
     import platform
     import shutil
 
-    adapter = OfficialCellGemmaAdapter()
-    gpu_available = OfficialCellGemmaAdapter.gpu_available()
     service = cellgemma_service_status()
     service_ready = bool(service.get("ready"))
-    if adapter.configured() and gpu_available:
-        cellgemma_reason = "Ready in-process on this GPU host."
-    elif service_ready:
+    gpu_available = bool((service.get("gpu") or {}).get("cuda_available"))
+    if service_ready:
         cellgemma_reason = "Ready via the GPU inference service."
     else:
         cellgemma_reason = (
@@ -64,8 +56,8 @@ def status(user: User = Depends(get_current_user), db: DbSession = Depends(get_d
                 ),
             },
             "cellgemma": {
-                "available": service_ready or (adapter.configured() and gpu_available),
-                "configured": bool(service.get("configured")) or adapter.configured(),
+                "available": service_ready,
+                "configured": bool(service.get("configured")),
                 "gpu_available": gpu_available,
                 "checkpoint": MODEL_ID,
                 "decoder": "dataset-specific ExpressionDecoder (required)",

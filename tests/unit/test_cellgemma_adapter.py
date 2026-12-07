@@ -17,6 +17,7 @@ from science.inference import (
     CellGemmaServiceError,
     PerturbationSpec,
     RemoteCellGemmaAdapter,
+    get_adapter,
 )
 
 GENES = [f"GENE{i}" for i in range(60)]
@@ -74,6 +75,13 @@ def test_payload_carries_smiles_dose_and_decoder():
     assert result.backend == "cellgemma"
     assert len(result.predicted_lfc) == len(GENES)
     assert result.diagnostics["provenance"]["prompt_sha256"] == "deadbeef"
+
+
+def test_cellgemma_backend_factory_returns_the_remote_client(monkeypatch):
+    monkeypatch.delenv("NATURAX_INFERENCE_SERVICE_URL", raising=False)
+    adapter = get_adapter("cellgemma")
+    assert isinstance(adapter, RemoteCellGemmaAdapter)
+    assert adapter.configured() is False
 
 
 def test_adapter_requires_configuration():
