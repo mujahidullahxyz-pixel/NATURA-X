@@ -78,7 +78,10 @@ def _read_h5ad_group_matrix(group) -> np.ndarray:
     encoding = group.attrs.get("encoding-type", "")
     if isinstance(encoding, bytes):
         encoding = encoding.decode()
-    if encoding in {"csr_matrix", "csc_matrix"} or {"data", "indices", "indptr"} <= set(group.keys()):
+    # A dense H5AD stores X as a plain Dataset, which has no .keys(). Only an
+    # HDF5 Group can be a sparse matrix container, so probe the layout safely.
+    members = set(group.keys()) if hasattr(group, "keys") else set()
+    if encoding in {"csr_matrix", "csc_matrix"} or {"data", "indices", "indptr"} <= members:
         from scipy import sparse
 
         data = group["data"][:]
@@ -88,7 +91,10 @@ def _read_h5ad_group_matrix(group) -> np.ndarray:
         cls = sparse.csr_matrix if encoding != "csc_matrix" else sparse.csc_matrix
         sparse_matrix = cls((data, indices, indptr), shape=shape)
         return np.asarray(sparse_matrix.toarray(), dtype=np.float32)
-    if "data" in group:
+    if not hasattr(group, "keys"):
+        # Dense matrix: X is itself the dataset of values.
+        return np.asarray(group[:], dtype=np.float32)
+    if "data" in members:
         return np.asarray(group["data"][:], dtype=np.float32)
     raise InputFormatError("Unsupported H5AD matrix layout (expected dense or CSR/CSC).")
 
@@ -106,14 +112,18 @@ def _read_h5ad_index(group) -> list[str]:
 def _read_h5ad_obs(frame) -> pd.DataFrame:
     columns: dict[str, list] = {}
     for key in frame.keys():
+        if key in {"_index", "index"}:
+            continue  # already used as the cell_id index
         node = frame[key]
         if hasattr(node, "keys") and "categories" in node and "codes" in node:
             cats = [c.decode() if isinstance(c, bytes) else str(c) for c in node["categories"][:]]
             codes = node["codes"][:]
             columns[key] = [cats[c] if c >= 0 else None for c in codes]
-        elif isinstance(node, np.ndarray):
+        elif isinstance(node, np.ndarray) or hasattr(node, "shape"):
+            # Plain (non-categorical) obs column stored as an HDF5 Dataset.
+            values = node[:] if hasattr(node, "shape") else node
             columns[key] = [
-                v.decode() if isinstance(v, bytes) else v for v in node[:]
+                v.decode() if isinstance(v, bytes) else v for v in values
             ]
     obs = pd.DataFrame(columns)
     if "_index" in frame:
