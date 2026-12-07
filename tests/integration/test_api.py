@@ -199,6 +199,58 @@ def test_tenant_isolation(client):
     assert client.get(f"/api/datasets/{demo_dataset['id']}", headers=headers).status_code == 404
 
 
+def test_dense_h5ad_upload_discovers_plain_string_obs(client, auth_headers, tmp_path):
+    """Regression: dense X and plain string obs columns must survive ingestion.
+
+    A dense H5AD stores X as an HDF5 Dataset, which has no ``keys()``, and its
+    obs columns as plain datasets rather than numpy arrays. Both cases used to
+    either raise (``'Dataset' object has no attribute 'keys'``) or be silently
+    dropped, which lost the population and perturbation metadata.
+    """
+    import h5py
+    import numpy as np
+
+    n_cells, n_genes = 12, 20
+    rng = np.random.default_rng(7)
+    matrix = rng.integers(0, 10, size=(n_cells, n_genes)).astype("float32")
+    populations = np.array(["parental"] * 4 + ["resistant"] * 8, dtype="S")
+    perturbations = np.array(["vehicle"] * 6 + ["NX-TEST"] * 6, dtype="S")
+    doses = np.array([np.nan] * 6 + [2.5] * 6, dtype="float64")
+
+    path = tmp_path / "dense.h5ad"
+    with h5py.File(path, "w") as handle:
+        handle.create_dataset("X", data=matrix)
+        var = handle.create_group("var")
+        var.create_dataset(
+            "_index", data=np.array([f"G{i}" for i in range(n_genes)], dtype="S")
+        )
+        obs = handle.create_group("obs")
+        obs.create_dataset(
+            "_index", data=np.array([f"cell{i}" for i in range(n_cells)], dtype="S")
+        )
+        obs.create_dataset("population", data=populations)
+        obs.create_dataset("perturbation", data=perturbations)
+        obs.create_dataset("dose_uM", data=doses)
+
+    with open(path, "rb") as payload:
+        response = client.post(
+            "/api/datasets/upload",
+            files={"file": ("dense.h5ad", payload, "application/x-hdf5")},
+            data={"name": "Dense H5AD", "source": "upload"},
+            headers=auth_headers,
+        )
+
+    assert response.status_code == 201, response.text
+    dataset = response.json()
+    assert (dataset["n_cells"], dataset["n_genes"]) == (n_cells, n_genes)
+    assert dataset["populations"] == ["parental", "resistant"]
+    assert dataset["perturbation_count"] == 1
+    perturbation = dataset["perturbations"][0]
+    assert perturbation["name"] == "NX-TEST"
+    assert perturbation["dose"] == 2.5
+    assert "_index" not in dataset["provenance"]["metadata_columns"]
+
+
 def _demo_token(client) -> str:
     return client.post(
         "/api/auth/login",
